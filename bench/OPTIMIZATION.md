@@ -19,6 +19,21 @@ The new packer reuses the file table when building the index. Previously, it cop
 
 The packaged CLI has SHA-256 `b280d02f6358ffbc587101936768181d134d618081d24dbfae1506e31138a83b`. All 147 checksums inside the ZIP matched.
 
+### Repeated small-file test
+
+After the other local tests finished, we ran the 100,000-file job five times per build, reversing the order for each pair. These are medians. Every archive matched byte for byte. CPU time sums user and kernel time across all threads, so it differs from time on the clock.
+
+| CLI | Pack and verify CPU | Peak commit | Separate archive test CPU |
+| --- | ---: | ---: | ---: |
+| Previous prototype | 5.31 s | 92.80 MiB | 0.188 s |
+| 0.1.0 download | 5.06 s | 73.81 MiB | 0.125 s |
+
+These results apply to many tiny files. Very short timings have coarse resolution. Large files spend more time in the codecs and may see little change.
+
+### Idle in the tray
+
+Over 61 seconds with Loaf hidden and no worker running, Windows reported 2.09 MiB of private memory and a 14.38 MiB total working set including shared pages. The app recorded no redraws or timer starts. Windows counted no disk writes. CPU time and GPU utilization were below the counters' resolution. To repeat this test, run `python -I bench/bench.py idle --state tray --settle 10 --sample 60 --results target/tray.json`.
+
 ## Earlier development builds
 
 The remaining figures come from prototypes tested on 12 December 2026. The `new` prototype predates the file-table and desktop optimizations in the download.

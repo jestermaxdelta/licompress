@@ -11,15 +11,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jestermaxdelta/lightweight-file-compression/releases/download/v0.1.0/Compurr-0.1.0-windows-x64.zip"><img width="302" src="assets/readme/windows.svg" alt="Download Compurr for Windows x64"></a><br>
-  <sub>Portable · Works offline · No installer · No telemetry</sub>
+  <a href="https://github.com/jestermaxdelta/licompress/releases/download/v0.1.0/Compurr-0.1.0-windows-x64.zip"><img width="302" src="assets/readme/windows.svg" alt="Download Compurr for Windows x64"></a><br>
+  <sub>3.14 MB ZIP · Portable · Works offline · No installer · No telemetry</sub>
 </p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#choose-a-mode">Choose a mode</a> ·
   <a href="#command-line">Command line</a> ·
-  <a href="https://github.com/jestermaxdelta/lightweight-file-compression/releases/tag/v0.1.0">Release notes &amp; checksum</a>
+  <a href="https://github.com/jestermaxdelta/licompress/releases/tag/v0.1.0">Release notes &amp; checksum</a>
 </p>
 
 ## Quick start
@@ -123,7 +123,7 @@ cargo build --release --locked -p compurr-cli --no-default-features
 
 ## Contributing
 
-Found a file that barely shrinks or takes too long? [Open an issue](https://github.com/jestermaxdelta/lightweight-file-compression/issues) with the file type, approximate size, selected mode and Windows version. Keep private files out of reports.
+Found a file that barely shrinks or takes too long? [Open an issue](https://github.com/jestermaxdelta/licompress/issues) with the file type, approximate size, selected mode and Windows version. Keep private files out of reports.
 
 Compurr is written in Rust and licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE). See [third-party credits and licences](THIRD-PARTY-LICENSES.md).
 

@@ -6,7 +6,7 @@ import pathlib
 import re
 import sys
 
-REPO = "jestermaxdelta/lightweight-file-compression"
+REPO = "jestermaxdelta/licompress"
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HERE = pathlib.Path(__file__).resolve().parent
