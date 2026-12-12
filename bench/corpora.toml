@@ -1,0 +1,299 @@
+# Corpora for `bench.py`. Downloads go into their own new folder under <cache>/downloads/<id>/, are
+# checked (bytes and SHA-256) and only then unpacked into <cache>/unpacked/<id>/. A corpus is a folder
+# <cache>/corpora/<id>/ made of hard links to unpacked files (`from`) or built by `bench.py gen` (`gen`).
+# Nothing third-party is committed; only these manifests and our own results are.
+#
+# NapierOne: Davies, Macfarlane and Buchanan, "NapierOne: A modern mixed file data set alternative to
+# Govdocs1", FSI: Digital Investigation 40 (2022) 301330, https://doi.org/10.1016/j.fsidi.2021.301330,
+# https://registry.opendata.aws/napierone/, licence https://github.com/simonrdavies/NapierOne (MIT-style);
+# office documents and PDFs gathered from gov.uk under the Open Government Licence v3.0.
+
+# ---------------------------------------------------------------- downloads
+
+[download.silesia]
+url = "https://sun.aei.polsl.pl/~sdeor/corpus/silesia.zip"
+bytes = 68182744
+sha256 = "0626e25f45c0ffb5dc801f13b7c82a3b75743ba07e3a71835a41e3d9f63c77af"
+mirror = "https://mattmahoney.net/dc/silesia.zip"
+mirror_bytes = 67633896
+mirror_sha256 = "7d1dd71bfecda66a0ca30d863ed031809f67ecf12717a60fe72c1cc39e28434e"
+licence = "No licence statement on https://sun.aei.polsl.pl/~sdeor/index.php?page=silesia; downloaded at run time, never redistributed"
+unpack = "zip"
+
+[download.cantrbry]
+url = "https://corpus.canterbury.ac.nz/resources/cantrbry.zip"
+bytes = 733976
+sha256 = "c44b686dfc137e74aba4db0540e5d6568cb09e270ba8f8411d2f9df24f39a1a6"
+mirror = "https://github.com/pfalcon/canterbury-corpus/archive/c380ef9dc1dc62691757fdfeebdc2f85710e1e46.zip"
+mirror_bytes = 5618009
+mirror_sha256 = "5f945ffcb66a8add40c853e492d9884966b138bf66fa7a12d01f9b698cdc8004"
+licence = "Canterbury corpus, https://corpus.canterbury.ac.nz/; no licence statement read; never redistributed"
+unpack = "zip"
+
+[download.enwik8]
+url = "https://mattmahoney.net/dc/enwik8.zip"
+bytes = 36445475
+sha256 = "547994d9980ebed1288380d652999f38a14fe291a6247c157c3d33d4932534bc"
+licence = "First 10^8 bytes of the 2006-03-03 English Wikipedia dump, https://mattmahoney.net/dc/textdata.html; Wikipedia text licence"
+unpack = "zip"
+
+[download.napierone-docx]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/DOCX/DOCX-tiny.zip"
+bytes = 38486756
+sha256 = "9ef39c3b19e003b6ddb0f430bfbfc14e801e01be7f0215274355f7352dfbfdd2"
+licence = "NapierOne (OGL v3.0 source documents)"
+unpack = "zip"
+
+[download.napierone-xlsx]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/XLSX/XLSX-tiny.zip"
+bytes = 39576803
+sha256 = "d892537a19a66b5e88c62abb4792e7e7d1028e8dba9bfe5758e43cf4b71295ae"
+licence = "NapierOne (OGL v3.0 source documents)"
+unpack = "zip"
+
+[download.napierone-pptx]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PPTX/PPTX-tiny.zip"
+bytes = 303464402
+sha256 = "43605ec274728aa473461bca483952bbf0fad1a52c5f2cae364cbf15465ccf85"
+licence = "NapierOne (OGL v3.0 source documents)"
+unpack = "zip"
+
+[download.napierone-pdf]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PDF/PDF-tiny.zip"
+bytes = 92468893
+sha256 = "c30b0a70b420c2e1b81ae600edb5eda3638ac2cab302331f5135d07cd189a276"
+licence = "NapierOne (OGL v3.0 source documents)"
+unpack = "zip"
+
+[download.napierone-png]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/PNG/PNG-FROM-WEB-tiny.zip"
+bytes = 39599222
+sha256 = "60cae78b72d233f1335b0247ca0dc71531f20b0a0e2c25953c369cd218ddced2"
+licence = "NapierOne"
+unpack = "zip"
+
+[download.napierone-bmp]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/BMP/BMP-FROM-WEB-tiny.zip"
+bytes = 15727054
+sha256 = "0d4142022484be02636be9f389ce520caf0d3bb236d1d1333e8cd540acfd253f"
+licence = "NapierOne"
+unpack = "zip"
+
+[download.napierone-jpg]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/JPG/JPG-from-web-tiny.zip"
+bytes = 11018983
+sha256 = "6a4644b5a8bed0f56d750e9329aa0d9b588705dd9985affe256e1a3ccb71bc3d"
+licence = "NapierOne"
+unpack = "zip"
+
+[download.napierone-csv]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/CSV/CSV-tiny.zip"
+bytes = 7585457
+sha256 = "d356a056740c9ba9ba3453159e626daacdd8934c68365f439ff6f8f1463f2167"
+licence = "NapierOne"
+unpack = "zip"
+
+[download.napierone-txt]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/TXT/TXT-tiny.zip"
+bytes = 4138014
+sha256 = "e93415331e596a880012ddc22e475ef0e5f5d599ba1a8cede98310da2defcf82"
+licence = "NapierOne"
+unpack = "zip"
+
+[download.napierone-html]
+url = "https://s3.eu-north-1.amazonaws.com/napierone.com/NapierOne/Data/HTML/HTML-tiny.zip"
+bytes = 4131576
+sha256 = "e8ba5869cc5b0b72e2bde31478fb6d8cd6946152c74cc27c1716d6b940d546bb"
+licence = "NapierOne"
+unpack = "zip"
+
+[download.node]
+url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip"
+bytes = 41097160
+sha256 = "3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c"
+licence = "Node.js licence (MIT and bundled licences), https://github.com/nodejs/node/blob/main/LICENSE; hash from https://nodejs.org/dist/v26.14.0/SHASUMS256.txt"
+unpack = "zip"
+
+[download.python-embed]
+url = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
+bytes = 11133606
+sha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+licence = "Python Software Foundation License, https://docs.python.org/3/license.html"
+unpack = "zip"
+
+[download.goldberg-02]
+url = "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2002%20Variatio%201%20a%201%20Clav..flac"
+file = "goldberg-02.flac"
+bytes = 34028275
+sha256 = "5c1bd5952691c2ebc8b5bdc0b47158df490ee8579b90977019db7fb59548b7ca"
+licence = "CC0 1.0, Open Goldberg Variations, Kimiko Ishizaka, https://archive.org/details/OpenGoldbergVariations"
+unpack = "none"
+
+[download.goldberg-05]
+url = "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2005%20Variatio%204%20a%201%20Clav..flac"
+file = "goldberg-05.flac"
+bytes = 19963388
+sha256 = "d544334f6f23133caa930e3654d1ebc46f0c1d3e31e6fb382d915f2bd3d1397d"
+licence = "CC0 1.0, Open Goldberg Variations, Kimiko Ishizaka, https://archive.org/details/OpenGoldbergVariations"
+unpack = "none"
+
+[download.goldberg-11]
+url = "https://archive.org/download/OpenGoldbergVariations/Kimiko%20Ishizaka%20-%20J.S.%20Bach-%20-Open-%20Goldberg%20Variations%2C%20BWV%20988%20%28Piano%29%20-%2011%20Variatio%2010%20a%201%20Clav.%20Fughetta.flac"
+file = "goldberg-11.flac"
+bytes = 30416759
+sha256 = "44569853c0e6cebd3ed6f64551fc6634974d902dadee0d673f2716d39510bf55"
+licence = "CC0 1.0, Open Goldberg Variations, Kimiko Ishizaka, https://archive.org/details/OpenGoldbergVariations"
+unpack = "none"
+
+[download.sintel-480p]
+url = "https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4"
+bytes = 4372373
+sha256 = "b670602fa00934ca27c4351bb0efe7ea7a07fae57284e44226025eeed7c51254"
+licence = "Creative Commons Attribution 3.0, (c) copyright Blender Foundation, https://durian.blender.org/"
+unpack = "none"
+
+[download.sintel-1080p]
+url = "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4"
+bytes = 14621544
+sha256 = "34bbd52a4b89fdf63c8ace50b268da26653a59508288100cd3c23de276db7931"
+licence = "Creative Commons Attribution 3.0, (c) copyright Blender Foundation, https://durian.blender.org/"
+unpack = "none"
+
+# ---------------------------------------------------------------- corpora
+# typed: the Compurr route the corpus exists for ("" for none). release: part of `run --release-set`.
+
+[corpus.silesia]
+title = "Silesia"
+from = ["silesia"]
+typed = ""
+release = true
+recipe = "silesia.zip unpacked: 12 files"
+
+[corpus.canterbury]
+title = "Canterbury"
+from = ["cantrbry"]
+include = ["alice29.txt", "asyoulik.txt", "cp.html", "fields.c", "grammar.lsp", "kennedy.xls", "lcet10.txt",
+           "plrabn12.txt", "ptt5", "sum", "xargs.1"]
+flatten = true
+typed = ""
+release = true
+recipe = "the 11 files of cantrbry.zip (Cloudflare refuses scripts at times; then the same files from the GitHub mirror pfalcon/canterbury-corpus at commit c380ef9)"
+
+[corpus.enwik8]
+title = "enwik8"
+from = ["enwik8"]
+typed = ""
+release = true
+recipe = "enwik8.zip unpacked: 1 file of 100,000,000 bytes"
+
+[corpus.photos]
+title = "Photos"
+photos = "photos-cc0.json"
+typed = "jpeg"
+release = true
+recipe = "CC0 camera and phone JPEGs from Wikimedia Commons, frozen in bench/photos-cc0.json"
+
+[corpus.office]
+title = "Office"
+from = ["napierone-docx", "napierone-xlsx"]
+include = ["*.docx", "*.xlsx"]
+typed = "deflate"
+release = true
+recipe = "NapierOne DOCX-tiny and XLSX-tiny: 100 DOCX and 100 XLSX from gov.uk"
+
+[corpus.office-images]
+title = "Office, image-heavy"
+licence = "NapierOne (OGL v3.0 source documents)"
+gen = "office-images"
+typed = "deflate"
+release = true
+recipe = "every DOCX and PPTX of NapierOne DOCX-tiny and PPTX-tiny whose pictures (word/media, ppt/media) are at least half of the unpacked bytes; Compurr does not recompress pictures inside Office files"
+
+[corpus.screenshots]
+title = "Screenshots"
+licence = "rendered locally; the text shown comes from the Silesia corpus (dickens, samba); never redistributed"
+gen = "screenshots"
+typed = "png"
+release = true
+recipe = "60 UI screenshots rendered off screen with Windows GDI (text, code, table and form views) at 1920x1080 and 2560x1440; half written by zlib level 6, half re-encoded by ffmpeg with mixed prediction"
+
+[corpus.web-png]
+title = "Web PNG"
+from = ["napierone-png"]
+include = ["*.png"]
+typed = "png"
+release = true
+recipe = "NapierOne PNG-FROM-WEB-tiny: 100 web PNGs"
+
+[corpus.web-jpeg]
+title = "Web JPEGs"
+from = ["napierone-jpg"]
+include = ["*.jpg"]
+typed = "jpeg"
+release = true
+recipe = "NapierOne JPG-from-web-tiny: 100 web JPEGs; the JPEG set of a run whenever the CC0 camera set is not built"
+
+[corpus.wav]
+title = "WAV"
+licence = "CC0 1.0, Open Goldberg Variations, Kimiko Ishizaka, https://archive.org/details/OpenGoldbergVariations"
+gen = "wav"
+typed = "pcm"
+release = true
+recipe = "Open Goldberg Variations (CC0) tracks 02, 05 and 11 decoded by ffmpeg to 16-bit 44.1 kHz WAV, and track 05 also at its native 24-bit"
+
+[corpus.pdf]
+title = "PDF"
+from = ["napierone-pdf"]
+include = ["*.pdf"]
+exclude = ["PDF.pdf"]
+typed = "deflate"
+release = true
+recipe = "NapierOne PDF-tiny: 100 PDFs from gov.uk (the set's own description, PDF.pdf, left out)"
+
+[corpus.bmp]
+title = "BMP"
+from = ["napierone-bmp"]
+include = ["*.bmp"]
+typed = "pixels"
+release = true
+recipe = "NapierOne BMP-FROM-WEB-tiny: 100 BMPs"
+
+[corpus.gzip]
+title = "gzip"
+licence = "Silesia corpus files, gzipped locally; never redistributed"
+gen = "gzip"
+typed = "deflate"
+release = true
+recipe = "each Silesia file gzipped by Python's gzip module at level 6 with mtime 0"
+
+[corpus.exe-dll]
+title = "EXE and DLL"
+from = ["node", "python-embed"]
+include = ["*.exe", "*.dll", "*.pyd"]
+typed = ""
+release = true
+recipe = "the .exe, .dll and .pyd files of Node.js 26.14.0 win-x64 and Python 3.12.10 embeddable amd64"
+
+[corpus.versions]
+title = "Versions folder"
+licence = "Microsoft Windows system files from this machine; Microsoft software licence terms; never redistributed"
+gen = "versions"
+typed = ""
+release = true
+recipe = "two Windows builds (10.0.26100.9711 and a later one) of mshtml.dll (x64 and x86), ntoskrnl.exe and shell32.dll (x64 and x86), copied from this machine's WinSxS store into old/ and new/; near-duplicates a 4 MiB dictionary cannot see; never redistributed"
+
+[corpus.downloads-mix]
+title = "Downloads mix"
+licence = "the licences of its sources (7-Zip, Node.js, Python, zstd, xz, NapierOne, CC0 photos, Sintel CC BY 3.0, Open Goldberg CC0); never redistributed"
+gen = "downloads-mix"
+typed = ""
+release = true
+recipe = "our own recipe: installers and archives still packed (7-Zip installer, Node.js and Python zips, zstd and xz zips), 20 PDF, 15 DOCX, 15 XLSX, 5 PPTX, 30 photos (when the photos corpus is built), 20 screenshots, 20 web JPEGs, 20 web PNGs, both Sintel trailers, 2 FLAC, 1 WAV, 10 CSV, 10 TXT, 10 HTML, the first files by name of each set"
+
+[corpus.stress]
+title = "Stress set"
+licence = "generated locally; contains enwik8 (Wikipedia text licence); never redistributed"
+gen = "stress"
+typed = ""
+release = false
+recipe = "an empty file, an empty folder, a 5 GiB sparse file with enwik8 at its start and past 4 GiB, 100,000 tiny files in a deep tree, a path over 260 characters, Unicode and emoji names, odd punctuation, a read-only and a hidden file, a junction and, where Windows allows it without elevation, a file symlink"

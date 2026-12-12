@@ -1,0 +1,18 @@
+* text=auto eol=lf
+*.purr binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.bin binary
+*.zip binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.pgm binary
+*.ppm binary
+*.bmp binary
+*.wav binary
+*.gz binary
+*.pdf binary
+*.patch -text

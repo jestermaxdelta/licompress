@@ -1,0 +1,256 @@
+diff -ru preflate-rs.orig/src/cabac_codec.rs preflate-rs/src/cabac_codec.rs
+--- preflate-rs.orig/src/cabac_codec.rs	2026-12-05 05:22:40.210979400 +0100
++++ preflate-rs/src/cabac_codec.rs	2026-12-05 05:22:40.236278100 +0100
+@@ -100,6 +100,10 @@
+ 
+     actions: Vec<Actions>,
+ 
++    /// Most entries `actions` may hold; past it a correction is dropped and `over_limit` set.
++    max_entries: usize,
++    over_limit: bool,
++
+     last_action: [Option<usize>; CodecCorrection::MAX as usize],
+ 
+     action_seen: [bool; CodecCorrection::MAX as usize],
+@@ -114,12 +118,26 @@
+             context: PredictionCabacContext::<CTX>::default(),
+             writer,
+             actions: Default::default(),
++            max_entries: usize::MAX,
++            over_limit: false,
+             last_action: Default::default(),
+             count: CountNonDefaultActions::default(),
+             action_seen: Default::default(),
+         }
+     }
+ 
++    /// Keeps at most `max_entries` entries (8 bytes each) in the list of actions.
++    pub fn with_max_entries(mut self, max_entries: usize) -> Self {
++        self.max_entries = max_entries;
++        self
++    }
++
++    /// True, and remembered, once the list holds `max_entries` entries.
++    fn full(&mut self) -> bool {
++        self.over_limit |= self.actions.len() >= self.max_entries;
++        self.over_limit
++    }
++
+     /// for debugging
+     #[allow(dead_code)]
+     pub fn print(&self) {
+@@ -130,11 +148,18 @@
+ impl<W: CabacWriter<CTX>, CTX: Default> PredictionEncoder for PredictionEncoderCabac<W, CTX> {
+     fn encode_verify_state(&mut self, _message: &'static str, _checksum: u64) {}
+ 
++    fn over_limit(&self) -> bool {
++        self.over_limit
++    }
++
+     fn encode_correction(&mut self, c: CodecCorrection, value: u32) {
+         let i = c as usize;
+ 
+         // if it is a non-zero correction, then we just insert it
+         if value != 0 {
++            if self.full() {
++                return;
++            }
+             self.last_action[i] = Some(self.actions.len());
+             self.actions.push(Actions::Correction(c, value));
+             self.action_seen[i] = true;
+@@ -154,6 +179,9 @@
+         }
+ 
+         // otherwise we add a new default action
++        if self.full() {
++            return;
++        }
+         self.last_action[c as usize] = Some(self.actions.len());
+         self.actions.push(Actions::Default(c, 1));
+     }
+diff -ru preflate-rs.orig/src/deflate/deflate_writer.rs preflate-rs/src/deflate/deflate_writer.rs
+--- preflate-rs.orig/src/deflate/deflate_writer.rs	2026-12-05 05:22:40.206431100 +0100
++++ preflate-rs/src/deflate/deflate_writer.rs	2026-12-05 05:22:40.234764700 +0100
+@@ -46,6 +46,11 @@
+         }
+     }
+ 
++    /// Bytes written so far (up to 32 more bits wait in the bit writer).
++    pub fn output_len(&self) -> usize {
++        self.output.len()
++    }
++
+     pub fn detach_output(&mut self) -> Vec<u8> {
+         let mut o = Vec::new();
+         o.append(&mut self.output);
+diff -ru preflate-rs.orig/src/lib.rs preflate-rs/src/lib.rs
+--- preflate-rs.orig/src/lib.rs	2026-12-05 05:22:40.210979400 +0100
++++ preflate-rs/src/lib.rs	2026-12-05 05:22:40.230718900 +0100
+@@ -46,6 +46,7 @@
+ pub use stream_processor::{
+     PreflateStreamChunkResult, PreflateStreamProcessor, RecreateStreamProcessor,
+     preflate_whole_deflate_stream, recreate_whole_deflate_stream,
++    recreate_whole_deflate_stream_bounded,
+ };
+ 
+ /// Configure the preflate stream processor
+@@ -64,6 +65,13 @@
+     /// This will slow down processing is isn't necessary if you are already doing end-to-end
+     /// verification of the data.
+     pub verify_compression: bool,
++
++    /// The most correction entries the analysis of a stream may keep. It keeps an 8-byte entry
++    /// for every correction and for every run of tokens predicted right, in a list grown by
++    /// doubling, so a stream made to be mispredicted needs up to one per plain byte. A stream
++    /// that needs more fails with `ExitCode::OutOfMemory` and the list grows no further.
++    /// `usize::MAX`, the default, sets no limit.
++    pub max_correction_entries: usize,
+ }
+ 
+ impl Default for PreflateConfig {
+@@ -72,6 +80,7 @@
+             max_chain_length: 4096,
+             plain_text_limit: 128 * 1024 * 1024,
+             verify_compression: true,
++            max_correction_entries: usize::MAX,
+         }
+     }
+ }
+diff -ru preflate-rs.orig/src/statistical_codec.rs preflate-rs/src/statistical_codec.rs
+--- preflate-rs.orig/src/statistical_codec.rs	2026-12-05 05:22:40.212492600 +0100
++++ preflate-rs/src/statistical_codec.rs	2026-12-05 05:22:40.236278100 +0100
+@@ -38,6 +38,12 @@
+ 
+     fn finish(&mut self);
+ 
++    /// True once the encoder has dropped a correction because it holds as many entries as it
++    /// may (`PreflateConfig::max_correction_entries`); what it holds is then incomplete.
++    fn over_limit(&self) -> bool {
++        false
++    }
++
+     fn encode_correction_diff(
+         &mut self,
+         action: CodecCorrection,
+@@ -314,6 +320,10 @@
+         self.0.finish();
+         self.1.finish();
+     }
++
++    fn over_limit(&self) -> bool {
++        self.0.over_limit() || self.1.over_limit()
++    }
+ }
+ 
+ /// Implement the same for decoders, where we verify that the output
+diff -ru preflate-rs.orig/src/stream_processor.rs preflate-rs/src/stream_processor.rs
+--- preflate-rs.orig/src/stream_processor.rs	2026-12-05 05:22:40.200848200 +0100
++++ preflate-rs/src/stream_processor.rs	2026-12-05 05:22:40.236278100 +0100
+@@ -69,6 +69,7 @@
+     validator: Option<RecreateStreamProcessor>,
+     parser: DeflateParser,
+     max_chain_length: u32,
++    max_correction_entries: usize,
+ }
+ 
+ impl PreflateStreamProcessor {
+@@ -80,6 +81,7 @@
+             predictor: None,
+             parser: DeflateParser::new(config.plain_text_limit),
+             max_chain_length: config.max_chain_length,
++            max_correction_entries: config.max_correction_entries,
+             validator: if config.verify_compression {
+                 Some(RecreateStreamProcessor::new())
+             } else {
+@@ -111,7 +113,8 @@
+         let mut cabac_encoded = Vec::new();
+ 
+         let mut cabac_encoder =
+-            PredictionEncoderCabac::new(VP8Writer::new(&mut cabac_encoded).unwrap());
++            PredictionEncoderCabac::new(VP8Writer::new(&mut cabac_encoded).unwrap())
++                .with_max_entries(self.max_correction_entries);
+ 
+         if let Some(predictor) = &mut self.predictor {
+             let mut input = PreflateInput::new(&self.parser.plain_text());
+@@ -329,6 +332,39 @@
+     Ok(recompressed)
+ }
+ 
++/// Like `recreate_whole_deflate_stream`, for corrections that may be hostile: fails as soon as
++/// the recreated stream passes `max_len` bytes and keeps no recreated blocks, so the loop ends
++/// and memory stays bounded by the plain text and `max_len` whatever the corrections say.
++pub fn recreate_whole_deflate_stream_bounded(
++    plain_text: &[u8],
++    prediction_corrections: &[u8],
++    max_len: usize,
++) -> Result<Vec<u8>> {
++    let r = ReconstructionData::read(prediction_corrections)?;
++    let mut predictor = TokenPredictor::new(&r.parameters);
++    let mut decoder =
++        PredictionDecoderCabac::new(VP8Reader::new(Cursor::new(r.corrections)).unwrap());
++    let mut plain = PlainText::new();
++    plain.append(plain_text);
++    let mut input = PreflateInput::new(&plain);
++    let mut writer = DeflateWriter::new();
++    loop {
++        let block = predictor.recreate_block(&mut decoder, &mut input)?;
++        writer.encode_block(&block)?;
++        if writer.output_len() > max_len {
++            return Err(PreflateError::new(
++                ExitCode::InvalidDeflate,
++                "recreated stream is longer than stated",
++            ));
++        }
++        if decoder.decode_correction_bool(CodecCorrection::EndOfChunk, input.remaining() == 0) {
++            break;
++        }
++    }
++    writer.flush();
++    Ok(writer.detach_output())
++}
++
+ /// takes a deflate compressed stream, analyzes it, decoompresses it, and records
+ /// any differences in the encoder codec
+ #[cfg(test)]
+@@ -361,6 +397,12 @@
+             i == blocks.len() - 1,
+             input.remaining() == 0,
+         );
++        if encoder.over_limit() {
++            return Err(PreflateError::new(
++                ExitCode::OutOfMemory,
++                "more correction entries than max_correction_entries",
++            ));
++        }
+     }
+     assert!(input.remaining() == 0);
+     Ok(())
+diff -ru preflate-rs.orig/src/token_predictor.rs preflate-rs/src/token_predictor.rs
+--- preflate-rs.orig/src/token_predictor.rs	2026-12-05 05:22:40.212492600 +0100
++++ preflate-rs/src/token_predictor.rs	2026-12-05 05:22:40.234764700 +0100
+@@ -174,6 +174,13 @@
+         let mut freq = TokenFrequency::default();
+ 
+         for i in 0..tokens.len() {
++            // One block can hold millions of tokens, so a full encoder ends it here.
++            if codec.over_limit() {
++                return err_exit_code(
++                    ExitCode::OutOfMemory,
++                    "more correction entries than max_correction_entries",
++                );
++            }
+             let target_token = &tokens[i];
+ 
+             codec.encode_verify_state(
+@@ -367,7 +374,10 @@
+ 
+         // rust aborts on OOM, so check before we allocate to avoid crashing the process
+         let mut tokens = Vec::new();
+-        if tokens.try_reserve_exact(blocksize as usize).is_err() {
++        // A block never holds more tokens than there are input bytes left, so a hostile token
++        // count cannot reserve more than that.
++        let reserve = (blocksize as usize).min(input.remaining() as usize);
++        if tokens.try_reserve_exact(reserve).is_err() {
+             return err_exit_code(ExitCode::OutOfMemory, "Out of memory");
+         }
+ 

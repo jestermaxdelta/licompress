@@ -1,0 +1,9 @@
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# Anything cargo runs lands in the test namespace (docs/plan/CONTRACTS.md 11.4).
+[env]
+COMPURR_TEST = "cargo"
+# libzstd is built without the block compressors purr never selects (it uses levels 1 and 3 only;
+# zstd falls back to a lower strategy for an excluded one). Saves about 117 KB in each exe.
+CFLAGS = "/DZSTD_EXCLUDE_GREEDY_BLOCK_COMPRESSOR /DZSTD_EXCLUDE_LAZY_BLOCK_COMPRESSOR /DZSTD_EXCLUDE_LAZY2_BLOCK_COMPRESSOR /DZSTD_EXCLUDE_BTLAZY2_BLOCK_COMPRESSOR /DZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR /DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR"

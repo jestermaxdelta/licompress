@@ -1,0 +1,62 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["vendor"]          # vendored third-party code is a dependency, never a workspace member
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+compurr-format = { path = "crates/compurr-format" }
+compurr-typed  = { path = "crates/compurr-typed", default-features = false }
+compurr-core   = { path = "crates/compurr-core",  default-features = false }
+compurr-cli    = { path = "crates/compurr-cli",   default-features = false }
+compurr-mascot = { path = "crates/compurr-mascot" }
+zstd         = { version = "0.14.5", default-features = false }
+lzma-rust2   = { version = "0.26.0", default-features = false, features = ["std", "encoder", "optimization"] }
+ppmd-rust    = "1.5.2"
+lepton_jpeg  = "0.5.9"
+preflate-rs  = "=0.7.6"
+flac-codec   = "1.3.3"
+blake3       = "1.8.9"
+tiny-skia    = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
+windows      = "0.101.0"
+windows-core = "0.101.0"
+windows-sys  = "0.101.0"
+embed-resource = "3.0.12"     # build-dependency of compurr-app
+proptest     = "1.12.0"       # dev
+png          = "0.18.1"       # dev (mascot goldens, example sheet)
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+
+# Size settings (docs/plan/PLAN.md, wave 1 decisions). Crates whose code is cold or not
+# speed-critical are built for size. The two binaries, zstd-sys, lzma-rust2, ppmd-rust, blake3,
+# lepton_jpeg, flac-codec and tiny-skia stay at opt-level 3: the binary crate's level drives the
+# whole fat-LTO pipeline, and the others are the hot loops.
+[profile.release.package.preflate-rs]
+opt-level = "s"
+[profile.release.package.cabac]
+opt-level = "s"
+[profile.release.package.bitcode]
+opt-level = "s"
+[profile.release.package.miniz_oxide]
+opt-level = "s"
+[profile.release.package.compurr-format]
+opt-level = "s"
+[profile.release.package.compurr-core]
+opt-level = "s"
+
+[profile.dev]
+opt-level = 1
+
+# preflate-rs 0.7.6 with the bounded recreate (vendor/preflate-rs/NOTICE lists the changes).
+[patch.crates-io]
+preflate-rs = { path = "vendor/preflate-rs" }

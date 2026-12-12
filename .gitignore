@@ -1,0 +1,17 @@
+/target
+__pycache__
+*.pyc
+
+# Local research, machine-specific reports and development notes.
+/docs/research/
+/docs/plan/
+/docs/agents/*
+!/docs/agents/typed/
+/docs/agents/typed/*
+!/docs/agents/typed/preflate-rs-0.7.6-bounded-recreate.patch
+/_readme_preview_*.html
+/bench/results/20??-*.json
+/bench/results/stats.sample.json
+/bench/results/stats.json
+/bench/results/latest.json
+/assets/mascot/sheet-*.png

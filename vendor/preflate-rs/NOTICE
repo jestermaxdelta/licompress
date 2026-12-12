@@ -1,0 +1,31 @@
+preflate-rs 0.7.6, vendored and modified for Compurr
+
+Upstream: https://github.com/microsoft/preflate-rs (path "preflate", commit
+3bcd33441849a8a25d2b26077128f4e3a88d071b), published on crates.io as preflate-rs 0.7.6.
+Author: Kristof Roomp <kristofr@microsoft.com>. Licence: Apache-2.0 (the LICENSE file beside
+this one; the published crate carries no licence file of its own, only the manifest field).
+
+This copy was changed by the Compurr contributors on 2026-12-04 and 2026-12-05. The changes,
+all of them:
+
+- src/stream_processor.rs: new public function `recreate_whole_deflate_stream_bounded`, which
+  stops as soon as the recreated stream passes a stated length and keeps no recreated blocks.
+- src/lib.rs: re-exports that function.
+- src/deflate/deflate_writer.rs: new method `DeflateWriter::output_len`.
+- src/token_predictor.rs: the per-block token reservation is capped at the input bytes left.
+
+On 2026-12-05, a limit on the correction entries the analysis of a stream keeps:
+
+- src/lib.rs: new field `PreflateConfig::max_correction_entries`, by default `usize::MAX` (no
+  limit).
+- src/cabac_codec.rs: `PredictionEncoderCabac::with_max_entries`; once the encoder holds that
+  many entries it drops further corrections and reports it.
+- src/statistical_codec.rs: new method `PredictionEncoder::over_limit` (false by default; the
+  encoder pair reports either side's).
+- src/stream_processor.rs: gives the limit to the encoder and fails the stream with
+  `ExitCode::OutOfMemory` at the end of a block that reached it.
+- src/token_predictor.rs: `predict_block` fails the same way at the first token after it.
+
+The same changes as a patch: docs/agents/typed/preflate-rs-0.7.6-bounded-recreate.patch.
+Files of the published crate left out here: Cargo.lock, Cargo.toml.orig, CLAUDE.md.
+The corrections format is unchanged, so streams written by the unmodified 0.7.6 still decode.

@@ -1,0 +1,17 @@
+[package]
+name = "compurr-mascot"
+description = "Loaf, the Compurr mascot: shapes, drawing, SVG export and the animation state machine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tiny-skia = { workspace = true }
+
+[dev-dependencies]
+png = { workspace = true }
+
+[[example]]
+name = "sheet"
+path = "examples/sheet.rs"

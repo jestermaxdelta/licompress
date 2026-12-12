@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_TOOLCHAIN: "1.100.1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # tools/build_release.py reads .cargo/config.toml with tomllib, which needs Python 3.11 or later.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: README links, illustrations and tests
+        run: |
+          python -B tools/readme/lint.py
+          python -B -m unittest discover tools/readme
+          python -B tools/readme/build.py --check
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --component rustfmt
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --locked -- -D warnings
+
+      # docs/plan/CONTRACTS.md section 2: a plain `cargo build --release` embeds the build machine's
+      # profile path in both programs, so the release build goes through the script.
+      - name: Build (release)
+        run: python tools/build_release.py
+
+      # Gates of docs/plan/PLAN.md section 8, in bytes (1 MB = 1,000,000 bytes), on the build above.
+      - name: Exe size gate
+        run: |
+          release="${CARGO_TARGET_DIR:-target}/release"
+          failed=0
+          gate() {
+            size=$(wc -c < "$1")
+            echo "$1: $size bytes, gate $2"
+            [ "$size" -le "$2" ] || { echo "::error::$1 is over its size gate"; failed=1; }
+          }
+          gate "$release/compurr.exe" 3500000
+          gate "$release/purr.exe" 3000000
+          exit "$failed"
+
+      # docs/plan/CONTRACTS.md section 14: the publishable paths and both programs of the build above.
+      # Both scans run before the step fails, so one log shows every hit.
+      - name: Leak check
+        run: |
+          release="${CARGO_TARGET_DIR:-target}/release"
+          failed=0
+          python tools/check_leaks.py || failed=1
+          python tools/check_leaks.py "$release/compurr.exe" "$release/purr.exe" || failed=1
+          exit "$failed"
+
+      - name: Test
+        run: |
+          cargo test --workspace --locked
+          cargo test --locked -p compurr-core --features fault-injection,failpoints
+          cargo test --locked -p compurr-typed --no-default-features
+
+      # The LGPL switch: without default features neither program may depend on cabac or preflate.
+      - name: Dependency tree without the Deflate route
+        run: |
+          for package in compurr-app compurr-cli; do
+            tree=$(cargo tree --locked -p "$package" --no-default-features -e normal)
+            if grep -E 'cabac|preflate' <<< "$tree"; then
+              echo "::error::$package still depends on LGPL code without default features"
+              exit 1
+            fi
+          done
+
+      - name: Build without the Deflate route
+        run: |
+          cargo build --locked --release -p compurr-app --no-default-features --target-dir target/lean
+          cargo build --locked --release -p compurr-cli --no-default-features --target-dir target/lean
+
+      - name: Licence list and the legal self-test
+        run: |
+          python -m pip install --quiet pyyaml
+          python tools/licenses.py --check
+          python tools/test_legal.py

@@ -1,0 +1,25 @@
+[package]
+name = "compurr-typed"
+description = "Magic-byte sniffing and the typed lossless transforms of a .purr archive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["deflate"]
+# The Deflate route. preflate-rs pulls cabac (LGPL-3.0-or-later); without this feature it is not linked.
+deflate = ["dep:preflate-rs"]
+# The test transform of docs/plan/CONTRACTS.md 6.3. Never part of a shipped build.
+fault-injection = []
+
+[dependencies]
+compurr-format = { workspace = true }
+lepton_jpeg = { workspace = true }
+preflate-rs = { workspace = true, optional = true }
+flac-codec = { workspace = true }
+lzma-rust2 = { workspace = true }
+ppmd-rust = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

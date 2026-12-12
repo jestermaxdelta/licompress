@@ -1,0 +1,177 @@
+# Competitors and helpers. `bench.py fetch` downloads each file into its own new folder under
+# <cache>/downloads/<id>/, checks bytes and SHA-256, and only then unpacks it into <cache>/tools/<id>/.
+# No installer is ever run: installers are unpacked as archives.
+#
+# `unpack_type` passes -t<type> to 7-Zip (an installer whose payload is a 7z archive). `ext` is one
+# extension or a table of extensions by preset.
+#
+# Argument templates: "{preset}", "{variant}" and "{threads}" expand to the lists below (possibly
+# empty); {archive}, {input}, {dest} and {tar} are paths. Every tool runs with the corpus root as its
+# working directory and {input} is the corpus folder's name, so each archive holds "<corpus>/...".
+# `kind = "stream"` tools compress one stream: the harness first packs the corpus into an
+# uncompressed tar with Windows tar.exe, and that step is timed with them.
+
+[tool.7zr]
+role = "helper"
+title = "7-Zip bootstrap (32-bit, 7z format only; never benchmarked)"
+version = "26.06"
+url = "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe"
+bytes = 600064
+sha256 = "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc"
+licence = "GNU LGPL 2.1 or later, https://www.7-zip.org/license.txt"
+unpack = "none"
+exe = "7zr.exe"
+
+[tool.7zip-full]
+role = "helper"
+title = "7-Zip 26.06 x64, unpacked from the official installer by 7zr without running it; reads RAR and NSIS"
+version = "26.06"
+url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe"
+bytes = 1659704
+sha256 = "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec"
+licence = "GNU LGPL 2.1 or later with the unRAR restriction, https://www.7-zip.org/license.txt"
+unpack = "7zr"
+exe = "7z.exe"
+
+[tool.7zip]
+title = "7-Zip"
+version = "26.06"
+url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z"
+bytes = 1758340
+sha256 = "396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104"
+licence = "GNU LGPL 2.1 or later, https://www.7-zip.org/license.txt"
+unpack = "7zr"
+exe = "x64/7za.exe"
+version_args = ["i"]
+kind = "archiver"
+ext = "7z"
+compress = ["a", "-t7z", "{preset}", "{threads}", "-bso0", "-bsp0", "-y", "{archive}", "{input}"]
+extract = ["x", "-y", "-bso0", "-bsp0", "-o{dest}", "{archive}"]
+t1 = ["-mmt1"]
+[tool.7zip.presets]
+mx5 = ["-mx5"]
+mx9 = ["-mx9"]
+mx9-ppmd = ["-mx9", "-m0=PPMd"]
+mx9-md4m = ["-mx9", "-md4m"]
+
+[tool.zstd]
+title = "zstd"
+version = "1.6.0"
+url = "https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-v1.6.0-win64.zip"
+bytes = 1560495
+sha256 = "d1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2"
+licence = "BSD-3-Clause or GPL-2.0, https://github.com/facebook/zstd/blob/dev/LICENSE"
+unpack = "zip"
+exe = "zstd-v1.6.0-win64/zstd.exe"
+version_args = ["-V"]
+kind = "stream"
+ext = "tar.zst"
+compress = ["-q", "-f", "{preset}", "{threads}", "{tar}", "-o", "{archive}"]
+extract = ["-q", "-f", "-d", "{archive}", "-o", "{tar}"]
+t1 = ["-T1"]
+[tool.zstd.presets]
+l3 = ["-3"]
+l19 = ["-19"]
+l22-long27 = ["--ultra", "-22", "--long=27"]
+
+[tool.xz]
+title = "xz"
+version = "5.8.4"
+url = "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4-windows.zip"
+bytes = 1099395
+sha256 = "f31af7638391ecf286d48bc8555ce6e131691a1c52a9e44303bce57069e9de56"
+licence = "0BSD (liblzma and xz), https://github.com/tukaani-project/xz/blob/master/COPYING"
+unpack = "zip"
+exe = "bin_x86-64/xz.exe"
+version_args = ["--version"]
+kind = "stream"
+ext = "tar.xz"
+compress = ["-z", "-c", "{preset}", "{threads}", "{tar}"]
+compress_stdout = "{archive}"
+extract = ["-d", "-c", "{archive}"]
+extract_stdout = "{tar}"
+t1 = ["-T1"]
+[tool.xz.presets]
+l6 = ["-6"]
+l9e = ["-9e"]
+
+[tool.winrar]
+title = "WinRAR"
+version = "7.23"
+url = "https://www.rarlab.com/rar/winrar-x64-723.exe"
+bytes = 3775056
+sha256 = "8ff0daf3ed564cc743c0e23ff2e253997ffc74460f9673f0b6dd037b2db4ce7b"
+licence = "Shareware, 40-day evaluation; console Rar.exe taken from the official trial installer by unpacking it with 7-Zip, never installed, https://www.rarlab.com/license.htm"
+unpack = "7z"
+exe = "Rar.exe"
+version_args = ["-iver"]
+kind = "archiver"
+ext = "rar"
+compress = ["a", "{preset}", "{threads}", "-r", "-idq", "-y", "{archive}", "{input}"]
+extract = ["x", "-idq", "-y", "{archive}", "{dest}\\"]
+t1 = ["-mt1"]
+[tool.winrar.presets]
+m5-solid = ["-m5", "-s"]
+
+[tool.bandizip]
+title = "Bandizip"
+version = "7.47"
+url = "https://en.bandisoft.com/bandizip/dl.php?web"
+file = "BANDIZIP-SETUP-STD-ALL.EXE"
+bytes = 11326184
+sha256 = "20ef6974dd63e8f6e55b365551f8ad1fb72501c8af24c37967ef124675a44111"
+licence = "Freeware (Standard Edition), EULA https://www.bandisoft.com/bandizip/eula/eula.en.pdf (no clause on benchmarks); console bz.x64.exe taken from the official installer's 7z payload with 7-Zip, never installed"
+unpack = "7z"
+unpack_type = "7z"
+exe = "bz.x64.exe"
+version_args = []
+kind = "archiver"
+ext = {7z-l9 = "7z", zip-l9 = "zip"}
+compress = ["c", "{preset}", "{threads}", "-y", "{archive}", "{input}"]
+extract = ["x", "-y", "-aoa", "-o:{dest}", "{archive}"]
+t1 = ["-t:1"]
+[tool.bandizip.presets]
+7z-l9 = ["-fmt:7z", "-l:9"]
+zip-l9 = ["-fmt:zip", "-l:9"]
+
+[tool.wintar]
+title = "Windows tar"
+system = "C:/Windows/System32/tar.exe"
+version_args = ["--version"]
+kind = "archiver"
+ext = "zip"
+compress = ["-a", "-cf", "{archive}", "{input}"]
+extract = ["-xf", "{archive}", "-C", "{dest}"]
+[tool.wintar.presets]
+zip = []
+
+[tool.compress-archive]
+title = "Compress-Archive"
+system = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+version_args = ["-NoProfile", "-NonInteractive", "-Command", "$PSVersionTable.PSVersion.ToString()"]
+kind = "archiver"
+ext = "zip"
+quote = "powershell"
+compress = ["-NoProfile", "-NonInteractive", "-Command", "Compress-Archive -LiteralPath '{input}' -DestinationPath '{archive}' -CompressionLevel Optimal"]
+extract = ["-NoProfile", "-NonInteractive", "-Command", "Expand-Archive -LiteralPath '{archive}' -DestinationPath '{dest}'"]
+[tool.compress-archive.presets]
+optimal = []
+
+[tool.compurr]
+title = "Compurr"
+bin = "purr.exe"
+version_args = ["--version"]
+kind = "archiver"
+ext = "purr"
+compress = ["c", "{preset}", "{variant}", "{threads}", "--json", "-o", "{archive}", "{input}"]
+extract = ["x", "--json", "-o", "{dest}", "{archive}"]
+t1 = ["--threads", "1"]
+[tool.compurr.presets]
+balanced = []
+light = ["--light"]
+[tool.compurr.variants]
+verify = []
+noverify = ["--no-verify"]
+notyped = ["--no-typed"]
+# written at a 1 GiB budget, extracted at the default 256 MiB (PLAN.md 8, extract memory)
+budget1g = ["--budget", "1024"]
