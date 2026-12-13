@@ -80,3 +80,15 @@ A tool that cannot run here without installing it gets a `not_measured` line, ne
 ## Privacy
 
 Paths are stored as `{bin}`, `{corpus}`, `{out}` and `{tools}`. The user profile path, in any spelling, is replaced, and so are the user and computer names as whole words. The machine block holds only cpu, cores, threads, ram_bytes, os and disk; `threads` is the number of logical processors Windows schedules (8 on the project machine), and the machine line of `stats.json` states it. Downloads identify the harness as `benchmark-fetch/1.0` and send nothing else.
+
+## Portable ZIP check
+
+Windows CI builds a fresh kit and uploads `portable-check.json`. Compare
+`archive_bytes` across commits only for matching corpus versions. The one-shot
+timing includes process startup and verification on a shared runner. Use the
+release set above for performance claims.
+
+From a clean release build, run `python tools/portable.py` and pass the exact
+output ZIP to `python tools/verify_portable.py PATH --report target/portable-check.json`.
+This executes the CLI from the kit. Only test trusted builds. Compare the
+recorded ZIP SHA-256 with the artifact selected for release.
