@@ -84,10 +84,11 @@ pub const KEEP_WARNINGS: usize = 50;
 pub struct Session {
     pub kind: Kind,
     pub inputs: Vec<PathBuf>,
+    pub skipped: usize,
     pub items: Vec<Item>,
     pub safe: bool,
     pub cancelled: bool,
-    pub warnings: Vec<PathBuf>,
+    pub warnings: Vec<String>,
     /// The ring fraction and phase of the last `P` line, for the tooltip.
     pub progress: Option<(Work, f32)>,
     totals_seen: bool,
@@ -123,7 +124,7 @@ pub struct Report {
     pub open: Option<PathBuf>,
     pub failed: bool,
     pub warning_count: u64,
-    pub warnings: Vec<PathBuf>,
+    pub warnings: Vec<String>,
     /// The safe-mode line of section 15 belongs in the report (only when nothing failed).
     pub safe_note: bool,
     /// A compress finished: the `.purr` association may now be written.
@@ -132,7 +133,40 @@ pub struct Report {
     pub cancelled: bool,
 }
 
+fn warning_line(kind: u8, code: u32, path: &Path) -> String {
+    let reason = match kind {
+        1 => "Skipped: cannot read. Retry when readable",
+        2 => "Stored while changing. Retry from a stable copy",
+        3 => "Skipped link or junction. Select the original",
+        4 => "Stored with a numbered name",
+        5 => "Renamed for Windows compatibility",
+        6 => "Metadata could not be restored",
+        7 => "Skipped the output archive itself",
+        8 => "Skipped damaged file. Try a backup",
+        _ => "Check the result before relying on this file",
+    };
+    format!("[W{kind}/{code}] {reason} — {}", path.display())
+}
+
 impl Report {
+    pub fn warning_lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if self.warning_count > 0 {
+            lines.push(format!(
+                "Warnings recorded — {}. Press Ctrl+C to copy this local review list.",
+                self.warning_count
+            ));
+            let omitted = self.warning_count.saturating_sub(self.warnings.len() as u64);
+            if omitted > 0 {
+                lines.push(format!(
+                    "{omitted} more omitted. Review the input folder before retrying."
+                ));
+            }
+        }
+        lines.extend(self.warnings.iter().cloned());
+        lines
+    }
+
     /// Test hook counter 13: bit 0 failed, bit 1 safe-mode note, bit 2 warnings, bit 3 cancelled.
     pub fn flags(&self) -> u32 {
         u32::from(self.failed)
@@ -153,6 +187,7 @@ impl Session {
         Session {
             kind,
             inputs,
+            skipped: 0,
             items,
             safe: false,
             cancelled: false,
@@ -197,9 +232,9 @@ impl Session {
                 self.progress = Some((work, fraction));
                 Some(Input::JobProgress { fraction: Some(fraction), verifying })
             }
-            Event::Warning { path, .. } => {
+            Event::Warning { path, kind, code } => {
                 if self.warnings.len() < KEEP_WARNINGS {
-                    self.warnings.push(path.clone());
+                    self.warnings.push(warning_line(*kind, *code, path));
                 }
                 None
             }
@@ -312,6 +347,17 @@ impl Session {
                 }
                 _ => {}
             }
+        }
+        if self.skipped > 0 {
+            report.warnings.insert(
+                0,
+                format!(
+                    "{} accepted, {} skipped. Save unsupported items to disk first.",
+                    self.inputs.len(),
+                    self.skipped
+                ),
+            );
+            report.warning_count += 1;
         }
         report.open = first_done.map(|(_, _, p)| p.to_path_buf());
         if report.failed {
@@ -836,6 +882,18 @@ mod tests {
     }
 
     #[test]
+    fn mixed_drop_is_visible_in_result() {
+        let mut s = Session::new(Kind::Compress, vec![p(r"C:\a")]);
+        s.skipped = 1;
+        s.on_event(&done(r"C:\a", r"C:\a.purr", false));
+        s.on_exit(Some(0));
+        let result = s.report();
+        assert_eq!(result.warning_count, 1);
+        assert!(result.warning_lines().join(" ").contains("1 accepted, 1 skipped"));
+        assert!(warning_line(4, 0, &p("example")).contains("Stored"));
+    }
+
+    #[test]
     fn warnings_and_codes() {
         let mut s = Session::new(Kind::Compress, vec![p(r"C:\a")]);
         for n in 0..60 {
@@ -874,7 +932,10 @@ mod tests {
         let r = s.report();
         assert_eq!(r.warnings.len(), KEEP_WARNINGS);
         assert_eq!(r.warning_count, 60);
-        assert_eq!(strings::tip(r.text.as_ref().unwrap()), "Compurr: 60 files were skipped");
+        let lines = r.warning_lines();
+        assert!(lines[1].contains("10 more omitted"));
+        assert_eq!(lines.iter().filter(|s| s.contains("[W1/5] Skipped")).count(), 50);
+        assert_eq!(strings::tip(r.text.as_ref().unwrap()), "Compurr: 60 warnings");
         assert_eq!(r.inputs, vec![Input::JobDone { saved_percent: Some(57), warnings: true }]);
     }
 

@@ -59,7 +59,7 @@ Both modes store identical files once. Already compressed media may shrink very 
 
 - **Move** Loaf by dragging. Select **Always on top** to keep the drop target in reach.
 - **Hide** Loaf by unticking **Pin Loaf on desktop**. Click the tray icon to bring Loaf back.
-- **Pause, resume or cancel** a job from the right-click menu. A warning badge means you should check the report for skipped files.
+- **Pause, resume or cancel** a job from the right-click menu. Click a warning result for skipped files, reasons and codes. Press **Ctrl+C** in the dialog to copy the local review list. Keep paths private. The dialog shows up to 50 worker warnings and counts omitted entries. Save unsupported virtual items to disk before retrying. A numbered name means the item was stored.
 - **Pet** Loaf by moving the pointer back and forth. Keep going for a heart.
 
 ## Command line
