@@ -33,38 +33,17 @@
   <sub>Loaf at work on a test folder. Savings depend on the contents.</sub>
 </p>
 
-**Sending a file?** Your recipient needs Compurr on Windows x64 to open a `.purr`. The archive stores the original file contents losslessly. It has no password or encryption.
+**Sharing an archive?** Recipients need Compurr on Windows x64. The format has no password or encryption. Windows 11 x64 is tested. Windows 10 is untested.
 
 ## Choose a mode
 
-Right-click Loaf or the tray icon to change settings.
+Right-click Loaf or the tray icon. **Balanced** picks a compressor for each file. **Light** uses Zstandard for lower memory use and faster jobs. On a busy PC, try Light with a 128 MiB budget and Quiet mode.
 
-| Mode | When to use it |
-| --- | --- |
-| **Balanced** · default | For smaller archives. Compurr picks a compressor based on file contents. |
-| **Light** | For faster jobs. Zstandard keeps memory use low while you work. |
-
-For a busy PC, combine **Light** with **Memory budget → 128 MiB** and **Settings → Quiet mode → Always**. Quiet mode halves the worker count. The worker exits when the job finishes.
-
-Both modes store identical files once. Already compressed media may shrink very little or grow slightly. [See the local benchmark results and their limits](bench/OPTIMIZATION.md).
-
-## Meet Loaf
-
-<p align="center">
-  <img src="assets/readme/state-carried.svg" width="72" alt="Loaf being carried">
-  <img src="assets/readme/state-knead-a.svg" width="72" alt="Loaf kneading">
-  <img src="assets/readme/state-loaf.svg" width="72" alt="Loaf showing an example result">
-  <img src="assets/readme/state-petted.svg" width="72" alt="Loaf blushing">
-</p>
-
-- **Move** Loaf by dragging. Select **Always on top** to keep the drop target in reach.
-- **Hide** Loaf by unticking **Pin Loaf on desktop**. Click the tray icon to bring Loaf back.
-- **Pause, resume or cancel** a job from the right-click menu. Click a warning result for skipped files, reasons and codes. Press **Ctrl+C** in the dialog to copy the local review list. Keep paths private. The dialog shows up to 50 worker warnings and counts omitted entries. Save unsupported virtual items to disk before retrying. A numbered name means the item was stored.
-- **Pet** Loaf by moving the pointer back and forth. Keep going for a heart.
+Check the result for skipped files. The current source shows reasons for up to 50 worker warnings, counts the rest and lets you copy the list with **Ctrl+C**. Keep paths private.
 
 ## Command line
 
-`purr.exe` works independently of the desktop app. Run these commands from the extracted folder in PowerShell.
+Run these in PowerShell from the extracted folder to compress, test and unpack a folder.
 
 ```powershell
 .\purr.exe c "C:\Data\Photos"
@@ -73,57 +52,29 @@ Both modes store identical files once. Already compressed media may shrink very 
 ```
 
 <details>
-<summary><strong>More commands and recovery</strong></summary>
+<summary><strong>Verification and recovery limits</strong></summary>
 
-```powershell
-.\purr.exe c --light --eco --budget 128 "C:\Data\Notes"
-.\purr.exe l "C:\Data\Notes.purr"
-.\purr.exe x --salvage "C:\Data\Damaged.purr"
-.\purr.exe --help
-```
-
-Normal extraction stops on corruption. With an intact archive index and trailer, `--salvage` can recover files that pass verification. There is no recovery record. Keep a separate backup of important files.
+Compurr compares the decoded contents with the original hashes before giving the archive its final name. It skips links and omits permissions and alternate data streams. Keep a separate backup. There is no recovery record. If the index and trailer survive damage, `--salvage` can extract files that still verify.
 
 </details>
 
 <details>
-<summary><strong>Verification, file limits and Windows metadata</strong></summary>
+<summary><strong>Loaf controls and source builds</strong></summary>
 
-The app writes a temporary archive, decodes it, and compares each file's hash before giving the archive its final name. This checks what was written. It cannot protect against later disk damage.
+<p align="center">
+  <img src="assets/readme/state-carried.svg" width="72" alt="Loaf being carried">
+  <img src="assets/readme/state-knead-a.svg" width="72" alt="Loaf kneading">
+  <img src="assets/readme/state-loaf.svg" width="72" alt="Loaf showing an example result">
+  <img src="assets/readme/state-petted.svg" width="72" alt="Loaf blushing">
+</p>
 
-- The archive keeps file contents, names, modification times and basic attributes. It omits access control lists, creation times, alternate data streams (including Mark of the Web) and hard-link relationships.
-- Compurr skips symbolic links, junctions and mount points. Windows may download cloud placeholders when they are read.
-- The default budget fits roughly 500,000 files. Long paths and available memory affect that limit. Extraction may need more memory than the selected budget.
-- Compurr writes its own [archive format](docs/FORMAT.md). It cannot produce ZIP or 7z archives or extract a single selected file.
-- Tested on Windows 11 x64. Windows 10 is untested. Windows blocks dragging from elevated apps to a normal desktop app.
+Drag Loaf to move it and use the tray icon to bring it back. The right-click menu can pause, resume or cancel a job.
 
-</details>
-
-<details>
-<summary><strong>Build from source</strong></summary>
-
-Use Windows x64 with Rust 1.100 or newer, the MSVC toolchain, Visual Studio C++ Build Tools and Python 3.12.
-
-```powershell
-cargo test --workspace --locked
-python tools/build_release.py
-python tools/portable.py
-```
-
-The programs land in `target\release`. The portable ZIP in `target` includes sources, checksums and licence notices.
-
-The default build uses LGPL-licensed `cabac` through `preflate-rs`. To omit that dependency, build each package separately. These builds cannot read archives that use the specialised Deflate codec.
-
-```powershell
-cargo build --release --locked -p compurr-app --no-default-features
-cargo build --release --locked -p compurr-cli --no-default-features
-```
+[Build from source](GUIDE.md) with Rust 1.100 or later, MSVC and Python 3.12. Builds with `--no-default-features` omit the LGPL Deflate dependency and cannot read archives that use that codec.
 
 </details>
 
-## Contributing
-
-Found a file that barely shrinks or takes too long? [Open an issue](https://github.com/jestermaxdelta/licompress/issues) with the file type, approximate size, selected mode and Windows version. Keep private files out of reports.
+[Full guide](GUIDE.md) · [Format](docs/FORMAT.md) · [Benchmarks](bench/OPTIMIZATION.md) · [Report an issue](https://github.com/jestermaxdelta/licompress/issues)
 
 Compurr is written in Rust and licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE). See [third-party credits and licences](THIRD-PARTY-LICENSES.md).
 
