@@ -310,7 +310,7 @@ pub struct App {
     press: Option<Press>,
     tracking: bool,
     hover: Option<DROPEFFECT>,
-    queue: VecDeque<Vec<PathBuf>>,
+    queue: VecDeque<(Vec<PathBuf>, usize)>,
     running: Option<Running>,
     /// The `--pick` or `--note` process on screen, at most one at a time.
     helper: Option<jobs::Job>,
@@ -688,7 +688,7 @@ impl App {
     fn drag_enter(&mut self, payload: &Payload, sx: i32, sy: i32) -> DROPEFFECT {
         self.touch();
         let (input, effect) = match payload {
-            Payload::Files(paths) => (
+            Payload::Files(paths, _) => (
                 Input::DropHover {
                     accept: true,
                     count: paths.len() as u32,
@@ -723,9 +723,9 @@ impl App {
         self.hover = None;
         self.touch();
         match payload {
-            Payload::Files(paths) => {
+            Payload::Files(paths, skipped) => {
                 self.feed(Input::Dropped);
-                self.enqueue(paths);
+                self.enqueue(paths, skipped);
                 DROPEFFECT_COPY
             }
             Payload::Virtual => {
@@ -766,16 +766,16 @@ impl App {
             _ => {
                 self.kill_timer(TIMER_COLLECT);
                 let paths = self.collect.take();
-                self.enqueue(paths);
+                self.enqueue(paths, 0);
             }
         }
     }
 
-    fn enqueue(&mut self, paths: Vec<PathBuf>) {
+    fn enqueue(&mut self, paths: Vec<PathBuf>, skipped: usize) {
         if paths.is_empty() {
             return;
         }
-        self.queue.push_back(paths);
+        self.queue.push_back((paths, skipped));
         if self.running.is_none() {
             self.start_next();
         } else {
@@ -784,13 +784,14 @@ impl App {
     }
 
     fn start_next(&mut self) {
-        let Some(paths) = self.queue.pop_front() else {
+        let Some((paths, skipped)) = self.queue.pop_front() else {
             return;
         };
         compurr_core::clean_stale_parts();
         self.fx.push(Fx::WakeCheck);
         self.workers_started = 0;
-        let session = Session::new(Kind::of(&paths), paths);
+        let mut session = Session::new(Kind::of(&paths), paths);
+        session.skipped = skipped;
         let extracting = session.kind == Kind::Extract;
         self.running = Some(Running { session, worker: None, paused: false, terminated: false });
         self.feed(Input::Queue(self.queue.len().min(255) as u8));
@@ -869,7 +870,7 @@ impl App {
                 Msg::Exit(id, code) if Some(id) == current => self.exited(code),
                 Msg::Helper(paths) => {
                     self.helper = None;
-                    self.enqueue(paths);
+                    self.enqueue(paths, 0);
                 }
                 _ => {}
             }
@@ -1224,13 +1225,19 @@ fn open_result(from_menu: bool) {
     }
     if report.failed || report.warning_count > 0 || report.safe_note {
         let main = report.text.as_ref().map(Text::full).unwrap_or_default();
-        let mut lines: Vec<String> =
-            report.warnings.iter().map(|p| p.display().to_string()).collect();
+        let mut lines = report.warning_lines();
         if report.safe_note {
             if !lines.is_empty() {
                 lines.push(String::new());
             }
-            lines.push(strings::SAFE_NOTE.into());
+            lines.push(
+                if report.warning_count == 0 {
+                    strings::SAFE_NOTE
+                } else {
+                    "Safe mode checked the archive. Review the warnings above."
+                }
+                .into(),
+            );
         }
         with(|a| a.open_helper(&["--note"], menu::note_input(&main, &lines.join("\n"))));
     } else if let Some(path) = report.open {

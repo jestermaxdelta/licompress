@@ -28,7 +28,7 @@ use windows::core::{HSTRING, Ref, Result, implement};
 /// What a drag carries.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Payload {
-    Files(Vec<PathBuf>),
+    Files(Vec<PathBuf>, usize),
     /// Only virtual files (no file system path).
     Virtual,
     /// Text, a link, anything that is not a file.
@@ -63,10 +63,15 @@ fn hdrop_paths(data: &IDataObject) -> Option<Vec<PathBuf>> {
     }
 }
 
-fn shell_item_paths(data: &IDataObject) -> Option<Vec<PathBuf>> {
+fn shell_item_paths(data: &IDataObject, hdrop: Vec<PathBuf>) -> Payload {
     unsafe {
-        let items: IShellItemArray = SHCreateShellItemArrayFromDataObject(data).ok()?;
-        let count = items.GetCount().ok()?;
+        let items: windows::core::Result<IShellItemArray> =
+            SHCreateShellItemArrayFromDataObject(data);
+        let Ok(items) = items else { return selection(hdrop, 0) };
+        let count = items.GetCount().unwrap_or(0);
+        if hdrop.len() >= count as usize {
+            return selection(hdrop, 0);
+        }
         let mut out = Vec::with_capacity(count as usize);
         for i in 0..count {
             // Fails for virtual items, which are skipped.
@@ -77,18 +82,35 @@ fn shell_item_paths(data: &IDataObject) -> Option<Vec<PathBuf>> {
                 CoTaskMemFree(Some(name.0 as *const _));
             }
         }
-        Some(out)
+        let files = if out.len() >= hdrop.len() { out } else { hdrop };
+        selection(files, count as usize)
     }
+}
+
+fn selection(files: Vec<PathBuf>, total: usize) -> Payload {
+    let skipped = total.saturating_sub(files.len());
+    if !files.is_empty() {
+        Payload::Files(files, skipped)
+    } else if skipped > 0 {
+        Payload::Virtual
+    } else {
+        Payload::Nothing
+    }
+}
+
+#[test]
+fn mixed_shell_selection() {
+    let file = PathBuf::from("notes.txt");
+    assert_eq!(selection(vec![file.clone()], 2), Payload::Files(vec![file], 1));
+    assert_eq!(selection(vec![], 2), Payload::Virtual);
+    assert_eq!(selection(vec![], 0), Payload::Nothing);
 }
 
 /// Reads what a data object carries.
 pub fn read(data: &IDataObject) -> Payload {
-    let files = hdrop_paths(data)
-        .filter(|f| !f.is_empty())
-        .or_else(|| shell_item_paths(data))
-        .unwrap_or_default();
-    if !files.is_empty() {
-        return Payload::Files(files);
+    let payload = shell_item_paths(data, hdrop_paths(data).unwrap_or_default());
+    if payload != Payload::Nothing {
+        return payload;
     }
     let descriptor = unsafe { RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW) } as u16;
     if descriptor != 0 && unsafe { data.QueryGetData(&format(descriptor)) }.is_ok() {

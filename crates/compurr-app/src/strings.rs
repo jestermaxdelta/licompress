@@ -191,13 +191,9 @@ pub fn extracted(result: &Path) -> Text {
     Text::named("", file_name(result), " extracted")
 }
 
-/// "3 files were skipped".
+/// "3 warnings".
 pub fn skipped(count: u64) -> Text {
-    if count == 1 {
-        Text::plain("1 file was skipped")
-    } else {
-        Text::plain(format!("{count} files were skipped"))
-    }
+    if count == 1 { Text::plain("1 warning") } else { Text::plain(format!("{count} warnings")) }
 }
 
 pub fn virtual_drop() -> Text {
@@ -333,8 +329,8 @@ mod tests {
             "Compurr: Holiday.purr is 57% smaller"
         );
         assert_eq!(tip(&extracted(Path::new(r"C:\x\Holiday"))), "Compurr: Holiday extracted");
-        assert_eq!(tip(&skipped(3)), "Compurr: 3 files were skipped");
-        assert_eq!(line(&skipped(3)), "3 files were skipped");
+        assert_eq!(tip(&skipped(3)), "Compurr: 3 warnings");
+        assert_eq!(line(&skipped(3)), "3 warnings");
     }
 
     #[test]
