@@ -106,3 +106,15 @@ jobs:
           python -m pip install --quiet pyyaml
           python tools/licenses.py --check
           python tools/test_legal.py
+
+      - name: Verify the packaged CLI and record a synthetic sample
+        run: |
+          python -B -m unittest discover -s tools -p test_portable.py
+          python tools/portable.py --bin-dir "${CARGO_TARGET_DIR:-target}/release"
+          python tools/verify_portable.py target/Compurr-*-windows-x64.zip --report target/portable-check.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-check
+          path: target/portable-check.json
+          if-no-files-found: error
