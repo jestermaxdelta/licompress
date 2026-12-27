@@ -16,3 +16,14 @@
 *.gz binary
 *.pdf binary
 *.patch -text
+/crates/compurr-app/tests export-ignore
+/crates/compurr-cli/tests export-ignore
+/crates/compurr-core/tests export-ignore
+/crates/compurr-mascot/tests export-ignore
+/crates/compurr-typed/tests export-ignore
+/bench/test_hook.py export-ignore
+/bench/test_report.py export-ignore
+/tools/readme/test_build.py export-ignore
+/tools/readme/test_lint.py export-ignore
+/tools/test_legal.py export-ignore
+/tools/test_portable.py export-ignore
