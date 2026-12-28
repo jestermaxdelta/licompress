@@ -41,6 +41,8 @@ const TRIAL_MODEL: u32 = 4 << 20;
 /// is packed, checked and unpacked by one thread, so a big file is cut small enough to keep every
 /// worker busy; a cut costs at most one dictionary of context, or PPMd7's start-up.
 const SOLID_CHUNK_MAX: u64 = 16 << 20;
+/// The same for LZMA2, the slowest codec per byte.
+const LZMA2_CHUNK_MAX: u64 = 8 << 20;
 /// The same for PPMd7 in the Fast profile, where a chunk must not hold up a small job.
 const FAST_TEXT_CHUNK: u64 = 1 << 20;
 /// Most text the Fast profile gives to PPMd7. It costs ten times what zstd does, so past this it
@@ -363,7 +365,8 @@ impl Kind {
     fn chunk_max(self, fast: bool) -> u64 {
         match self {
             Kind::Ppmd if fast => FAST_TEXT_CHUNK,
-            Kind::Lzma2 | Kind::Zstd | Kind::Ppmd => SOLID_CHUNK_MAX,
+            Kind::Lzma2 => LZMA2_CHUNK_MAX,
+            Kind::Zstd | Kind::Ppmd => SOLID_CHUNK_MAX,
             Kind::Store | Kind::Repetitive => CHUNK_MAX,
         }
     }
@@ -1051,7 +1054,7 @@ fn dedup(
     fast: bool,
     job: &Job,
 ) -> HashMap<u32, Vec<RangeHash>> {
-    let cuts = if fast { &[SOLID_CHUNK_MAX, FAST_TEXT_CHUNK][..] } else { &[SOLID_CHUNK_MAX] };
+    let cuts = [SOLID_CHUNK_MAX, if fast { FAST_TEXT_CHUNK } else { LZMA2_CHUNK_MAX }];
     let size_of = |k: usize| tree.entries[files[k] as usize].size;
     let mut by_size = HashMap::new();
     for (k, info) in infos.iter().enumerate() {
