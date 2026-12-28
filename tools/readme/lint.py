@@ -1,4 +1,4 @@
-"""Validate the standalone GitHub README and its local illustrations."""
+"""Validate the GitHub pages, their local pictures and the figures in their text."""
 import pathlib
 import re
 import sys
@@ -39,26 +39,47 @@ def svg_problems(path):
     return out
 
 
+def measured_percentages(results):
+    """Every share and saving the results file supports, as the text may write them."""
+    out = set()
+    for c in [*results["corpora"].values(), results["sample"]]:
+        for packed in c["packed"].values():
+            share = packed / c["bytes"]
+            for v in (share, 1 - share):
+                out.update((f"{v:.0%}", f"{v:.1%}"))
+    return out
+
+
+def targets(text):
+    return set(re.findall(r'(?:src|srcset|href)="([^"]+)"', text)) | set(re.findall(r"\]\(([^)\s]+)\)", text))
+
+
+def broken_links(text, base):
+    """Links of a page that lead nowhere, or away from this repository."""
+    anchors = {"#" + re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#{1,6} (.+)$", text, re.M)}
+    for link in sorted(targets(text) - anchors - {DOWNLOAD, RELEASE, BASE + "/issues"}):
+        path = (base / link.split("#")[0]).resolve()
+        if link.startswith("#") or not path.is_relative_to(ROOT) or not path.exists():
+            yield f"Unexpected or broken link {link}"
+
+
 def problems(text):
-    """Keep provisional benchmark material in the linked lab notes, off the front page."""
-    if re.search(r"<!--(?:stat|table|tiles|claims|charts|run|silesia)\b|assets/readme/(?:stat|bench)-|\d+(?:\.\d+)?%", text):
-        yield "Benchmark results belong in the versioned benchmark notes"
+    """The front page: release links, pictures, required caveats and percentages with a measurement behind them."""
+    prose = build.BLOCK_RE.sub("", text)
+    measured = measured_percentages(build.load_results())
+    for figure in sorted(set(re.findall(r"\d+(?:\.\d+)?%", prose)) - measured):
+        yield f"{figure} is not in the measured results"
     if re.search(r"OWNER/|shields\.io|badgen\.net|<script|<iframe|<[^>]*\s(?:style|class)=", text, re.I):
         yield "Placeholder, dynamic badge or unsupported markup"
-    targets = set(re.findall(r'(?:src|srcset|href)="([^"]+)"', text))
-    targets.update(re.findall(r"\]\(([^)\s]+)\)", text))
+    if re.search(r"\b[A-Z]+_[A-Z]+\b", prose):
+        yield "Unfilled placeholder"
+    links = targets(text)
     for link in (DOWNLOAD, RELEASE):
-        if link not in targets:
+        if link not in links:
             yield f"Missing current release link {link}"
-    anchors = {"#" + h.lower().replace(" ", "-") for h in re.findall(r"^#{1,6} (.+)$", text, re.M)}
-    weight = len(text.encode("utf-8"))
-    for link in sorted(targets - anchors - {DOWNLOAD, RELEASE, BASE + "/issues"}):
-        path = (ROOT / link).resolve()
-        if not path.is_relative_to(ROOT) or not path.is_file():
-            yield f"Unexpected or broken link {link}"
-        elif path.is_relative_to(IMAGES):
-            weight += path.stat().st_size
-    if weight > 2_000_000:
+    yield from broken_links(text, ROOT)
+    pictures = [ROOT / link for link in links if link.startswith(build.OUT_DIR + "/")]
+    if len(text.encode("utf-8")) + sum(p.stat().st_size for p in pictures if p.is_file()) > 2_000_000:
         yield "README and images exceed 2 MB"
     for path in [*IMAGES.glob("*.svg"), ROOT / "assets/icon.svg"]:
         if path.stem.endswith("-light") and not path.with_name(path.stem[:-5] + "dark.svg").exists():
@@ -74,6 +95,9 @@ def problems(text):
 
 if __name__ == "__main__":
     errors = list(problems((ROOT / "README.md").read_text(encoding="utf-8")))
+    for name in build.PAGES[1:]:
+        page = ROOT / name
+        errors += [f"{name}: {e}" for e in broken_links(page.read_text(encoding="utf-8"), page.parent)]
     if errors:
         sys.exit("\n".join(errors))
-    print("README links, artwork, release version and caveats passed")
+    print("Links, artwork, release version, measured percentages and caveats passed")

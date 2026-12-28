@@ -30,4 +30,11 @@ class Artwork(unittest.TestCase):
         for name in dict(build.artwork()):
             if name != "assets/icon.svg":
                 self.assertIn(name, text)
-        self.assertIn("assets/readme/captures/demo.gif", text)
+        for theme in ("dark", "light"):
+            self.assertIn(f"assets/readme/captures/demo-{theme}.gif", text)
+
+    def test_tables_match_the_results(self):
+        for name, text in build.pages():
+            with self.subTest(name=name):
+                self.assertEqual(text, (build.ROOT / name).read_text(encoding="utf-8"))
+        self.assertIn("**", build.size_table(build.load_results(), ("zip", "balanced")))
