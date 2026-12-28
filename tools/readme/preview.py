@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets" / "readme"
 BG = {"light": "#FFFFFF", "dark": "#0D1117"}
 FG = {"light": "#1F2328", "dark": "#F0F6FC"}
-HERO_TIMES = [0.6, 1.6, 2.15, 3.0, 4.6, 5.9, 6.6, 7.2, 9.5]
+HERO_TIMES = [0, 2.5, 2.8, 3.1, 3.5]
 
 
 def groups():
@@ -71,7 +71,7 @@ def sheets(browser, out):
 def hero(browser, out):
     for theme in BG:
         uri = (ASSETS / ("hero-%s.svg" % theme)).as_uri()
-        page = browser.new_page(viewport={"width": 838, "height": 300})
+        page = browser.new_page(viewport={"width": 838, "height": 218})
         page.goto(uri)
         for t in HERO_TIMES:
             page.evaluate("t => document.getAnimations().forEach(a => { a.pause(); a.currentTime = t * 1000; })", t)
@@ -79,7 +79,7 @@ def hero(browser, out):
             page.screenshot(path=str(target))
             print(target.name)
         page.close()
-        page = browser.new_page(viewport={"width": 838, "height": 300})
+        page = browser.new_page(viewport={"width": 838, "height": 218})
         page.emulate_media(reduced_motion="reduce")
         page.goto(uri)
         count = page.evaluate("document.getAnimations().length")

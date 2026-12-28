@@ -56,7 +56,7 @@ def problems(text):
         path = (ROOT / link).resolve()
         if not path.is_relative_to(ROOT) or not path.is_file():
             yield f"Unexpected or broken link {link}"
-        elif path.is_relative_to(IMAGES):
+        elif path.is_relative_to(IMAGES) or path.suffix in (".svg", ".png", ".gif"):
             weight += path.stat().st_size
     if weight > 2_000_000:
         yield "README and images exceed 2 MB"

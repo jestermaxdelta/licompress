@@ -1,9 +1,10 @@
-"""Render the GitHub artwork from Loaf's original shapes. No remote assets or performance data."""
+"""Render the README artwork and the benchmark chart from checked-in assets and measurements."""
 import argparse
 import json
 import math
 import pathlib
 import re
+from statistics import median
 import sys
 
 REPO = "jestermaxdelta/licompress"
@@ -129,6 +130,12 @@ class Mascot:
 
 def state_svg(mascot, name):
     """One state for the gallery: the crate's drawing, displayed at 96 px."""
+    if name == "loaf":
+        # The sample pose includes a fictional savings figure. Keep just the cat and stars.
+        _, loaf, over = mascot.parts(name)
+        svg = Svg({}, 96, 96)
+        svg.add('<g transform="translate(0 9) scale(.75)">%s</g>' % "".join(loaf + over[:6]))
+        return svg.render("Loaf after a job")
     return re.sub(r'<svg ([^>]*?)width="\d+" height="\d+"', r'<svg \1width="96" height="96"',
                   mascot.source(name), count=1).rstrip("\n") + "\n"
 
@@ -141,52 +148,6 @@ def icon_svg(mascot):
 # ---------------------------------------------------------------------------------------------
 # images
 
-def file_stack():
-    """Three sheets of paper, drawn around (0, 0)."""
-    out = []
-    for dx, dy in ((10, 8), (5, 4), (0, 0)):
-        out.append('<g transform="translate(%d %d)">'
-                   '<path d="M-20 -27 H9 L20 -16 V27 H-20 Z" fill="%s" stroke="%s" stroke-width="3" stroke-linejoin="round"/>'
-                   '<path d="M9 -27 V-16 H20" fill="none" stroke="%s" stroke-width="3" stroke-linejoin="round"/>'
-                   '<path d="M-11 -6 H11 M-11 4 H11 M-11 14 H3" fill="none" stroke="%s" stroke-width="3" stroke-linecap="round"/></g>'
-                   % (dx, dy, PAPER, INK, INK, DEW_SHADE))
-    return "".join(out)
-
-
-HERO_CSS = (
-    ".p,.f,.c2{opacity:0}.p5,.ka{opacity:1}.kb{opacity:0}"
-    ".s1{animation:s1 10s step-end infinite}.s2{animation:s2 10s step-end infinite}"
-    ".s3{animation:s3 10s step-end infinite}.s4{animation:s4 10s step-end infinite}"
-    ".s5{animation:s5 10s step-end infinite}"
-    "@keyframes s1{0%{opacity:1}12%{opacity:0}}"
-    "@keyframes s2{0%{opacity:0}12%{opacity:1}20%{opacity:0}}"
-    "@keyframes s3{0%{opacity:0}20%{opacity:1}23%{opacity:0}}"
-    "@keyframes s4{0%{opacity:0}23%{opacity:1}63%{opacity:0}}"
-    "@keyframes s5{0%{opacity:0}63%{opacity:1}}"
-    ".ka{animation:ka .5s step-end infinite}.kb{animation:kb .5s step-end infinite}"
-    "@keyframes ka{0%{opacity:1}50%{opacity:0}}@keyframes kb{0%{opacity:0}50%{opacity:1}}"
-    ".f{animation:f 10s linear infinite}"
-    "@keyframes f{0%{opacity:0;transform:translate(318px,-40px) rotate(14deg)}"
-    "3%{opacity:1}12%{opacity:1;transform:translate(262px,54px) rotate(-4deg)}"
-    "20%{opacity:1;transform:translate(258px,60px) rotate(-6deg)}"
-    "22.5%{opacity:0;transform:translate(170px,150px) scale(.2)}100%{opacity:0;transform:translate(170px,150px) scale(.2)}}"
-    ".c1{animation:c1 10s linear infinite}"
-    "@keyframes c1{0%,23%{stroke-dashoffset:339.3}51%,100%{stroke-dashoffset:101.8}}"
-    ".c2{animation:c2 10s linear infinite}"
-    "@keyframes c2{0%,50.9%{opacity:0;stroke-dashoffset:101.8}51%{opacity:1;stroke-dashoffset:101.8}"
-    "62%,100%{opacity:1;stroke-dashoffset:0}}"
-    ".st,.pl,.sp{transform-box:fill-box}.st{transform-origin:50% 100%;animation:st 10s ease-out infinite}"
-    "@keyframes st{0%,63%{transform:scale(1.08,.88)}67%,100%{transform:scale(1,1)}}"
-    ".pl{transform-origin:50% 50%;animation:pl 10s ease-out infinite}"
-    "@keyframes pl{0%,65%{transform:scale(0)}68%{transform:scale(1.15)}70%,100%{transform:scale(1)}}"
-    ".sp{transform-origin:50% 50%;animation:sp 10s ease-in-out infinite}"
-    "@keyframes sp{0%,66%{opacity:0;transform:scale(.3)}71%{opacity:1;transform:scale(1.2)}"
-    "76%{transform:scale(1)}86%{opacity:.45}94%,100%{opacity:1;transform:scale(1)}}"
-    # Reduced motion: no animation at all, which leaves the finished frame (the loaf and its pill).
-    "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
-)
-
-
 def words(svg, t, x, top, scale=1.0):
     """The wordmark and the tagline, as outlines."""
     svg.text("Compurr", x, top + 72 * scale, 96 * scale, font="black", fill=t["ink"])
@@ -197,34 +158,24 @@ def words(svg, t, x, top, scale=1.0):
 
 def hero(glyphs, mascot, theme):
     t = THEMES[theme]
-    svg = Svg(glyphs, 838, 300)
-    svg.css = HERO_CSS
-    card(svg, t, rx=18)
-    svg.add('<circle cx="164" cy="146" r="128" fill="%s"/>' % t["soft"])
-    for x, y, r in [(48, 49, 9), (283, 234, 7), (748, 194, 12), (774, 171, 5), (697, 244, 5)]:
+    svg = Svg(glyphs, 838, 218)
+    # Both frames come from the app. Keep Loaf awake for static and reduced-motion views.
+    svg.css = (
+        ".blink{opacity:0}.sit{animation:sit 5s step-end infinite}.blink{animation:blink 5s step-end infinite}"
+        "@keyframes sit{0%,53%,65%{opacity:1}50%,62%{opacity:0}}"
+        "@keyframes blink{0%,53%,65%{opacity:0}50%,62%{opacity:1}}"
+        "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
+    )
+    card(svg, t, rx=20)
+    svg.add('<circle cx="692" cy="109" r="104" fill="%s"/>' % t["soft"])
+    svg.add('<circle cx="692" cy="109" r="92" fill="%s"/>' % (DEW if theme == "light" else MOSS))
+    for pose in ("sit", "blink"):
+        svg.add('<g class="%s">%s</g>' % (pose, mascot.placed(pose, 586, -2, 212)))
+    for x, y, r in ((589, 56, 13), (567, 77, 5), (785, 153, 11), (803, 135, 5)):
         spark(svg, x, y, r, SUN if theme == "dark" else "#E89E24")
-    _, sit, _ = mascot.parts("sit")
-    _, gulp, _ = mascot.parts("gulp")
-    _, ka, _ = mascot.parts("knead-a")
-    _, kb, _ = mascot.parts("knead-b")
-    _, loaf, over = mascot.parts("loaf")
-    sparkles, pill = over[:6], over[6:]
-    ring = ('<circle cx="64" cy="62" r="54" fill="none" stroke="%s" stroke-width="9"/>'
-            '<circle cx="64" cy="62" r="54" fill="none" stroke="%s" stroke-width="6"/>'
-            '<circle class="c1" cx="64" cy="62" r="54" fill="none" stroke="%s" stroke-width="6" stroke-linecap="round" '
-            'stroke-dasharray="339.3 339.3" stroke-dashoffset="339.3" transform="rotate(-90 64 62)"/>'
-            '<circle class="c2" cx="64" cy="62" r="54" fill="none" stroke="%s" stroke-width="6" stroke-linecap="round" '
-            'stroke-dasharray="101.8 339.3" stroke-dashoffset="101.8" transform="rotate(162 64 62)"/>'
-            % (INK, PAPER, MOSS, DEW_SHADE))
-    svg.add('<g transform="translate(36 22) scale(2)">'
-            '<g class="p s1">%s</g><g class="p s2">%s</g><g class="p s3">%s</g>'
-            '<g class="p s4">%s<g class="ka">%s</g><g class="kb">%s</g></g>'
-            '<g class="p p5 s5"><g class="st">%s</g><g class="sp">%s</g><g class="pl">%s</g></g></g>'
-            % ("".join(sit), "".join(mascot.paths("alert")), "".join(gulp), ring, "".join(ka), "".join(kb),
-               "".join(loaf), "".join(sparkles), "".join(pill)))
-    svg.add('<g class="f"><g transform="scale(1.3)">%s</g></g>' % file_stack())
-    words(svg, t, 346, 56)
-    return svg.render("Compurr. Small files. Quiet purr. Every bit back.")
+    svg.text("Compurr", 39, 116, 103, font="black", fill=t["ink"])
+    svg.text("Lossless archives for Windows", 46, 173, 29, font="bold", fill=t["accent"])
+    return svg.render("Compurr. Lossless archives for Windows.")
 
 
 def spark(svg, x, y, r, fill):
@@ -277,8 +228,38 @@ def artwork():
     for theme in THEMES:
         yield f"{OUT_DIR}/hero-{theme}.svg", hero(glyphs, mascot, theme)
         yield f"{OUT_DIR}/night-{theme}.svg", night_strip(glyphs, mascot, theme)
+        yield f"bench/results/sizes-0.1.0-{theme}.svg", size_chart(glyphs, theme)
     for pose in ("carried", "knead-a", "loaf", "petted"):
         yield f"{OUT_DIR}/state-{pose}.svg", state_svg(mascot, pose)
+
+
+def size_chart(glyphs, theme):
+    """Archive bytes divided by input bytes, including overhead on incompressible files."""
+    results = ROOT / "bench/results/examples-0.1.0.json"
+    cases = json.loads(results.read_text(encoding="utf-8"))["cases"]
+    labels = {"source": "Source folder", "programs": "Both programs", "office": "Office files",
+              "web-jpeg": "Web JPEGs", "download": "Release ZIP", "noise": "Random bytes",
+              "copies": "Four copies"}
+    columns = (("Balanced", DEW_SHADE), ("Light", "#FFDA8C"), ("ZIP · Deflate", "#BBCADA"))
+    t = THEMES[theme]
+    svg = Svg(glyphs, 838, 478)
+    card(svg, t, rx=18)
+    svg.text("How much space does the archive take?", 26, 44, 30, font="black", fill=t["ink"])
+    svg.text("Shorter bars mean smaller archives. 100% is the original size.", 27, 77, 19, fill=t["ink"])
+    for i, (label, _) in enumerate(columns):
+        svg.text(label, 293 + 211 * i, 124, 20, font="bold", anchor="middle", fill=t["ink"])
+    for j, (key, label) in enumerate(labels.items()):
+        y = 141 + 45 * j
+        svg.text(label, 27, y + 22, 18, font="bold", fill=t["ink"])
+        case = cases[key]
+        sizes = [median(case[m]["archive_bytes"]) for m in ("balanced", "light")]
+        for i, size in enumerate([*sizes, case["zip_bytes"]]):
+            x, ratio = 196 + 211 * i, size / case["bytes"]
+            svg.add(f'<rect x="{x}" y="{y}" width="194" height="32" rx="5" fill="#E3E8E2"/>')
+            svg.add(f'<rect x="{x}" y="{y}" width="{num(194 * ratio)}" height="32" rx="5" '
+                    f'fill="{columns[i][1]}"/>')
+            svg.text(f"{ratio:.2%}", x + 97, y + 22, 17, font="mono", anchor="middle")
+    return svg.render("Compurr 0.1.0 and ZIP archive sizes as a percentage of the input")
 
 
 def main():
