@@ -38,15 +38,8 @@ panic = "unwind"
 strip = true
 
 # Size settings (docs/plan/PLAN.md, wave 1 decisions). Crates whose code is cold or not
-# speed-critical are built for size. The two binaries, zstd-sys, lzma-rust2, ppmd-rust, blake3,
-# lepton_jpeg, flac-codec and tiny-skia stay at opt-level 3: the binary crate's level drives the
-# whole fat-LTO pipeline, and the others are the hot loops.
-[profile.release.package.preflate-rs]
-opt-level = "s"
-[profile.release.package.cabac]
-opt-level = "s"
-[profile.release.package.bitcode]
-opt-level = "s"
+# speed-critical are built for size. Keep the release default for preflate-rs, cabac and
+# bitcode: both encoding and verifying a Deflate extent use their prediction and correction loops.
 [profile.release.package.miniz_oxide]
 opt-level = "s"
 [profile.release.package.compurr-format]
