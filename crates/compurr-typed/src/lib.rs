@@ -179,16 +179,18 @@ pub struct Encoded {
 ///
 /// Set `verified_later` only when the caller decodes and hashes the stored blob before
 /// publication. In that case the encoder may omit its own reconstruction check.
-pub fn encode(unit: &Unit, raw: &[u8], _effort: Effort, _verified_later: bool) -> Option<Encoded> {
+pub fn encode(unit: &Unit, raw: &[u8], _effort: Effort, verified_later: bool) -> Option<Encoded> {
     if raw.len() as u64 != unit.len {
         return None;
     }
+    #[cfg(not(feature = "deflate"))]
+    let _ = verified_later;
     let enc = match unit.transform {
         #[cfg(feature = "fault-injection")]
         Transform::Test => return fault::encode(raw),
         Transform::JpegLepton => jpeg::encode(raw)?,
         #[cfg(feature = "deflate")]
-        Transform::DeflatePack => deflate::encode(unit, raw)?,
+        Transform::DeflatePack => deflate::encode(unit, raw, verified_later)?,
         Transform::PcmFlac => pcm::encode(unit, raw)?,
         Transform::Pixels => pixels::encode(unit, raw)?,
         _ => return None,

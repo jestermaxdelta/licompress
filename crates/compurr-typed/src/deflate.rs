@@ -700,6 +700,7 @@ fn plan_zip(src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {
 /// Collects parts: headers in one buffer, bodies in another, so the pack is never copied whole.
 struct Builder<'a> {
     raw: &'a [u8],
+    verify_streams: bool,
     /// Start of the pending literal run.
     pos: usize,
     /// Allocated once at `heads_room`; `room_for` keeps every header inside it.
@@ -721,9 +722,10 @@ const CHUNKED_HEAD: usize = 43;
 const PIECE_HEAD: usize = 14;
 
 impl<'a> Builder<'a> {
-    fn new(raw: &'a [u8], budget: u64, room: u64) -> Self {
+    fn new(raw: &'a [u8], budget: u64, room: u64, verify_streams: bool) -> Self {
         Builder {
             raw,
+            verify_streams,
             pos: 0,
             heads: Vec::with_capacity(heads_room(raw.len() as u64) as usize),
             bodies: Vec::new(),
@@ -763,6 +765,9 @@ impl<'a> Builder<'a> {
         // the last whole block that fits.
         let s = survey(data, limit, self.room)?;
         let cfg = PreflateConfig {
+            // The archive verifier recreates the same streams from the stored blob
+            // and checks the entire original extent against its hash before publish.
+            verify_compression: self.verify_streams,
             plain_text_limit: usize::try_from(limit).ok()?,
             max_correction_entries: corrections_cap(self.room, analyse_need(&s)),
             ..PreflateConfig::default()
@@ -1284,9 +1289,9 @@ impl Pack {
 }
 
 /// Finds the unit's streams and builds its pack; None when no stream is worth a part.
-fn build_pack(unit: &Unit, raw: &[u8]) -> Option<Pack> {
+fn build_pack(unit: &Unit, raw: &[u8], verified_later: bool) -> Option<Pack> {
     let hint = unit.hint.deflate.as_ref()?;
-    let mut b = Builder::new(raw, hint.plain_budget, hint.analyse_room);
+    let mut b = Builder::new(raw, hint.plain_budget, hint.analyse_room, !verified_later);
     match hint.kind {
         Kind::Zip => {
             // A ZIP states every plain length, so the bodies get their whole room at once
@@ -1369,8 +1374,8 @@ fn code_pack(pack: &Pack, raw: &[u8]) -> Option<Encoded> {
     Some(Encoded { blob, dec_mem })
 }
 
-pub(crate) fn encode(unit: &Unit, raw: &[u8]) -> Option<Encoded> {
-    code_pack(&build_pack(unit, raw)?, raw)
+pub(crate) fn encode(unit: &Unit, raw: &[u8], verified_later: bool) -> Option<Encoded> {
+    code_pack(&build_pack(unit, raw, verified_later)?, raw)
 }
 
 // ---------------------------------------------------------------------------------------- decode
@@ -1635,6 +1640,34 @@ mod tests {
         streams: Vec<(Range<usize>, Range<usize>)>,
     }
 
+    #[test]
+    fn deferred_verification_preserves_deflate_blobs() {
+        for &name in SEEDS {
+            let data = fixture(name);
+            let mut coded = false;
+            for unit in plan_any(class_of(&data), &SliceSource(&data), u64::MAX) {
+                let raw = &data[unit.offset as usize..(unit.offset + unit.len) as usize];
+                let encode = |later| crate::encode(&unit, raw, crate::Effort::Full, later);
+                let checked = encode(false);
+                let (later, peak) = peak_of(|| encode(true));
+                assert!(peak + unit.len <= unit.enc_mem, "{name}");
+                assert_eq!(
+                    checked.as_ref().map(|e| &e.blob),
+                    later.as_ref().map(|e| &e.blob),
+                    "{name}"
+                );
+                if let Some(enc) = later {
+                    let mut out = Vec::new();
+                    crate::decode(unit.transform, &enc.blob, unit.len, enc.dec_mem, &mut out)
+                        .unwrap();
+                    assert_eq!(raw, out, "{name}");
+                    coded = true;
+                }
+            }
+            assert!(coded, "{name}");
+        }
+    }
+
     fn unpack(blob: &[u8]) -> Vec<u8> {
         let (codec, param) = (blob[1], blob[2]);
         let mut pos = 3;
@@ -1744,7 +1777,7 @@ mod tests {
             for unit in plan_any(class_of(&data), &SliceSource(&data), u64::MAX) {
                 let raw = &data[unit.offset as usize..(unit.offset + unit.len) as usize];
                 let t = cpu_seconds();
-                let (pack, build_peak) = peak_of(|| build_pack(&unit, raw));
+                let (pack, build_peak) = peak_of(|| build_pack(&unit, raw, false));
                 let build_s = cpu_seconds() - t;
                 build_cpu += build_s;
                 let Some(pack) = pack else { continue };
@@ -2456,7 +2489,7 @@ mod tests {
                 let cap = corrections_cap(room, need);
                 let entries = per_unit * n;
                 assert_eq!(entries > cap, over, "{name}: {entries} entries, cap {cap}");
-                let b = Builder::new(raw, hint.plain_budget, room);
+                let b = Builder::new(raw, hint.plain_budget, room, true);
                 let (coded, peak) = peak_of(|| b.analyse(member, plain).is_some());
                 let (_, enc_peak) =
                     peak_of(|| crate::encode(unit, raw, crate::Effort::Full, false));
