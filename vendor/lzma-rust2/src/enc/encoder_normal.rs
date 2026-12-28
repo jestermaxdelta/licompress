@@ -666,6 +666,19 @@ impl LzmaEncoderTrait for NormalEncoderMode {
             pos += 1;
             pos_state = pos & encoder.coder.pos_mask;
 
+            // We already have a path to the next byte at no extra cost.
+            // If the longest normal match stays inside the current search,
+            // skip the other continuations here. Reps and the symbol after
+            // a match can still differ, so this is a compression tradeoff.
+            if self.opt_end > self.opt_cur + 1
+                && self.opts[self.opt_cur + 1].price <= self.opts[self.opt_cur].price
+                && (matches.count == 0
+                    || self.opt_cur + matches.len[matches.count as usize - 1] as usize
+                        <= self.opt_end)
+            {
+                continue;
+            }
+
             self.update_opt_state_and_reps();
             any_match_price = self.opts[self.opt_cur].price
                 + encoder.get_any_match_price(&self.opts[self.opt_cur].state, pos_state);

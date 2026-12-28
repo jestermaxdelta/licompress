@@ -19,6 +19,9 @@ Encoder changes by the Compurr contributors on 2026-12-28
   literal price loops and direct access to the current length prices.
 - src/enc/encoder_normal.rs stores links to its 4096 entries as u16, checks
   the first two bytes of repeated matches early and shares distance prices
-  across lengths in the same state.
+  across lengths in the same state. When another path already reaches the
+  next byte at equal or lower cost and no normal match extends the frontier,
+  the normal parser skips that position. This may change which symbols it
+  emits and slightly change the compressed size.
 
 The decoder and the stream format are unchanged.
