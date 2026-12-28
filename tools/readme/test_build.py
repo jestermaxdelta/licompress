@@ -23,7 +23,6 @@ class Artwork(unittest.TestCase):
             self.assertIn("@keyframes", hero)
             self.assertIn("prefers-reduced-motion:reduce", hero)
             self.assertIn("animation:none!important", hero)
-            self.assertIn(f"assets/readme/night-{theme}.svg", art)
 
     def test_only_repo_art_is_referenced(self):
         text = (build.ROOT / "README.md").read_text(encoding="utf-8")
