@@ -351,7 +351,11 @@ fn heads_room(raw: u64) -> u64 {
 /// `raw + plain_total`; the headers add to its length.
 fn coders_mem(kind: Kind, raw: u64, pack: u64) -> u64 {
     let pack_len = pack + heads_room(raw) + 10;
-    let lzma = lzma2_enc_mem(&pack_lzma(lzma_log2(pack_len), false));
+    let lzma = if kind.coders() == Coders::PpmdOnly {
+        0
+    } else {
+        lzma2_enc_mem(&pack_lzma(lzma_log2(pack_len), false))
+    };
     let ppmd = ppmd_mem(ppmd_log2(kind, pack_len));
     let trial =
         if pack_len > RAW_TRIAL_OVER * raw { lzma2_enc_mem(&preset6(lzma_log2(raw))) } else { 0 };
@@ -407,7 +411,7 @@ pub(crate) fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) -> Vec
         };
         plain
     } else {
-        let cap = len * PLAIN_PER_RAW_MAX;
+        let cap = plain_cap(src, kind, len);
         largest_fitting(cap, |p| enc_mem(kind, len, p, p, len), max_unit_mem)
     };
     let enc_mem = enc_mem(kind, len, budget, budget, len);
@@ -416,6 +420,40 @@ pub(crate) fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) -> Vec
     }
     let room = analyse_mem(kind, budget, len);
     vec![unit(0, len, enc_mem, kind, Vec::new(), budget, room)]
+}
+
+/// A small input can otherwise reserve nearly the entire gate at 32x expansion.
+/// Planning runs before the gate, so leave room in the worker allowance for the
+/// survey tables. The encoder repeats the survey under its own hard limits, since
+/// the source may have changed between planning and encoding.
+fn plain_cap(src: &dyn ReadAt, kind: Kind, len: u64) -> u64 {
+    let cap = len * PLAIN_PER_RAW_MAX;
+    let limit = if kind == Kind::Gzip { (2 << 20) - (64 << 10) } else { 1 << 20 };
+    if len > limit {
+        return cap;
+    }
+    let Some(raw) = read(src, 0, len as usize) else { return cap };
+    if kind == Kind::Gzip {
+        // A gzip trailer gives only the last member's length modulo 2^32.
+        // Only tighten a complete single member; keep the old expansion bound for the rest.
+        if let Some(start) = gzip_header_len(&raw)
+            && let Some(s) = survey(&raw[start..], cap, u64::MAX)
+            && start + s.deflate + 8 == raw.len()
+            && s.plain > 0
+            && analyse_need(&s) <= analyse_mem(kind, s.plain, len)
+        {
+            return s.plain.min(cap);
+        }
+        return cap;
+    }
+    let mut plain = 0;
+    visit_pdf(&raw, |start| {
+        let s = survey(&raw[start..], cap.saturating_sub(plain), u64::MAX)?;
+        plain += s.plain;
+        Some(s.deflate)
+    });
+    // Enough room for a stream of literals: tokens_room holds half the budget.
+    cap.min(2 * plain.max(len))
 }
 
 fn unit(
@@ -905,7 +943,10 @@ fn zlib_header(b: &[u8]) -> bool {
 }
 
 fn pdf_streams(b: &mut Builder) {
-    let raw = b.raw;
+    visit_pdf(b.raw, |start| b.deflate(start, b.raw.len() - start, u64::MAX));
+}
+
+fn visit_pdf(raw: &[u8], mut visit: impl FnMut(usize) -> Option<usize>) {
     let mut pos = 0;
     while let Some(i) = raw[pos..].windows(6).position(|w| w == b"stream") {
         let at = pos + i + 6;
@@ -918,7 +959,7 @@ fn pdf_streams(b: &mut Builder) {
             continue;
         };
         if zlib_header(&raw[start..])
-            && let Some(used) = b.deflate(start + 2, raw.len() - start - 2, u64::MAX)
+            && let Some(used) = visit(start + 2)
         {
             pos = start + 2 + used;
             continue;
@@ -1638,6 +1679,23 @@ mod tests {
         pack: Vec<u8>,
         bodies_at: usize,
         streams: Vec<(Range<usize>, Range<usize>)>,
+    }
+
+    #[test]
+    fn planning_bounds_expansion_without_trusting_gzip_trailers() {
+        let cap = |data: &[u8]| plain_cap(&SliceSource(data), Kind::Gzip, data.len() as u64);
+        let mut single = fixture("gz_named.gz");
+        let trailer = single.len() - 4;
+        let plain = u64::from(u32le(&single, trailer).unwrap());
+        assert_eq!(cap(&single), plain);
+        single[trailer..].fill(0);
+        assert_eq!(cap(&single), plain);
+
+        let multi = fixture("gz_multi.gz");
+        assert_eq!(cap(&multi), multi.len() as u64 * PLAIN_PER_RAW_MAX);
+        let pdf = fixture("pdf_flate.pdf");
+        let len = pdf.len() as u64;
+        assert!(plain_cap(&SliceSource(&pdf), Kind::Pdf, len) < len * PLAIN_PER_RAW_MAX);
     }
 
     #[test]
