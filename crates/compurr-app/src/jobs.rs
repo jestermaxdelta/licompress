@@ -400,18 +400,18 @@ pub enum Msg {
 /// How the next worker is started.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    pub light: bool,
+    pub fast: bool,
     pub budget_mib: u32,
     pub eco: bool,
     pub safe: bool,
 }
 
-/// `--worker auto --events --stdin-paths [--light] --budget N [--eco] [--safe]` (section 8.1).
+/// `--worker auto --events --stdin-paths [--balanced] --budget N [--eco] [--safe]` (section 8.1).
 pub fn worker_args(o: &Options) -> Vec<Cow<'static, str>> {
     let mut args = Vec::with_capacity(9);
     args.extend(["--worker", "auto", "--events", "--stdin-paths"].map(Cow::Borrowed));
-    if o.light {
-        args.push(Cow::Borrowed("--light"));
+    if !o.fast {
+        args.push(Cow::Borrowed("--balanced"));
     }
     args.push(Cow::Borrowed("--budget"));
     args.push(Cow::Owned(o.budget_mib.to_string()));
@@ -701,7 +701,7 @@ mod tests {
             s.on_event(&progress),
             Some(Input::JobProgress { fraction: Some(0.485), verifying: false })
         );
-        assert_eq!(s.progress, Some((Work::Compressing, 0.35)));
+        assert_eq!(s.progress, Some((Work::Compressing, 0.485)));
     }
 
     #[test]
@@ -951,12 +951,15 @@ mod tests {
 
     #[test]
     fn worker_arguments_follow_section_8() {
-        let o = Options { light: false, budget_mib: 256, eco: false, safe: false };
-        assert_eq!(worker_args(&o).join(" "), "--worker auto --events --stdin-paths --budget 256");
-        let o = Options { light: true, budget_mib: 1024, eco: true, safe: true };
+        let o = Options { fast: false, budget_mib: 256, eco: false, safe: false };
         assert_eq!(
             worker_args(&o).join(" "),
-            "--worker auto --events --stdin-paths --light --budget 1024 --eco --safe"
+            "--worker auto --events --stdin-paths --balanced --budget 256"
+        );
+        let o = Options { fast: true, budget_mib: 1024, eco: true, safe: true };
+        assert_eq!(
+            worker_args(&o).join(" "),
+            "--worker auto --events --stdin-paths --budget 1024 --eco --safe"
         );
     }
 

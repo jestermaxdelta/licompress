@@ -30,7 +30,7 @@ fn both_profiles_round_trip_and_test_clean() {
     let src = t.join("Photos");
     mixed_tree(&src);
     let ctl = Control::new();
-    for profile in [Profile::Balanced, Profile::Light] {
+    for profile in [Profile::Balanced, Profile::Fast] {
         let out = t.join(format!("{profile:?}"));
         let s = compress(std::slice::from_ref(&src), &Dest::Dir(out.clone()), &opts(profile), &ctl)
             .unwrap();
@@ -132,7 +132,7 @@ fn tiny_digest_dedup_distinguishes_same_size_and_same_prefix() {
         write(&src.join(format!("{len}.different.Json")), &data);
     }
     let ctl = Control::new();
-    let o = opts(Profile::Light);
+    let o = opts(Profile::Fast);
     let s = compress(std::slice::from_ref(&src), &Dest::Dir(t.join("out")), &o, &ctl).unwrap();
     assert_eq!(s.warning_count, 0);
     assert!(s.routes.iter().any(|r| r.route == Route::Dup && r.files == sizes.len() as u64));
@@ -981,7 +981,7 @@ fn pause_holds_progress_and_resume_finishes() {
 /// CONTRACTS 7, "Chunk sizes": an LZMA2 chunk of the generic lane holds at most 16 MiB, PPMd7 and
 /// zstd chunks up to 64 MiB, and the cut reads sizes and the codec only, never the worker count.
 #[test]
-fn lzma2_chunks_are_cut_at_16_mib_and_others_are_not() {
+fn big_files_are_cut_at_16_mib() {
     use format::Codec;
     const CUT: u64 = 16 << 20;
     const EXE_LEN: usize = (17 << 20) + 12_345;
@@ -1063,11 +1063,10 @@ fn lzma2_chunks_are_cut_at_16_mib_and_others_are_not() {
     let x = extract(&archive, &Dest::Dir(t.join("x")), &Options::default(), &ctl).unwrap();
     assert_same_tree(&src, &x.output);
 
-    // Light: both files share one zstd chunk of more than 16 MiB.
-    let (light, archive) = pack(Profile::Light, 1);
-    assert_eq!(light.chunks.len(), 1);
-    assert!(matches!(light.chunks[0].codec, Codec::Zstd { .. }));
-    assert_eq!(light.chunks[0].dec_len, (EXE_LEN + TXT_LEN) as u64);
+    // Fast: zstd chunks of the same size, and the same again with more workers.
+    let (fast, archive) = pack(Profile::Fast, 1);
+    assert!(fast.chunks.iter().all(|c| matches!(c.codec, Codec::Zstd { .. }) && c.dec_len <= CUT));
+    assert_eq!(table(&fast), table(&pack(Profile::Fast, 4).0));
     let x = extract(&archive, &Dest::Dir(t.join("xl")), &Options::default(), &ctl).unwrap();
     assert_same_tree(&src, &x.output);
 }

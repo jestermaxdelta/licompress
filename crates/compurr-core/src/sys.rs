@@ -33,30 +33,31 @@ fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
-/// Every engine thread calls this first. Priority follows the kind of job (section 7, "Threads"):
-/// the workers of a compress job, its verify pass included, run below normal; the workers of an
-/// extract, test or salvage job keep the priority they start with. With `eco` every worker also
-/// gets EcoQoS.
+/// Every engine thread calls this first. Workers keep the priority they start with. With `eco` they
+/// get EcoQoS, and those of a compress job run below normal (section 7, "Threads").
 pub(crate) fn worker_thread(job: &Job) {
+    if !job.eco {
+        #[cfg(test)]
+        tests::record(job);
+        return;
+    }
     // SAFETY: plain calls on the current thread's pseudo handle with a valid struct.
     unsafe {
         let thread = GetCurrentThread();
         if job.compress {
             SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
         }
-        if job.eco {
-            let state = THREAD_POWER_THROTTLING_STATE {
-                Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
-                ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-                StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-            };
-            SetThreadInformation(
-                thread,
-                ThreadPowerThrottling,
-                (&raw const state).cast(),
-                size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
-            );
-        }
+        let state = THREAD_POWER_THROTTLING_STATE {
+            Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        };
+        SetThreadInformation(
+            thread,
+            ThreadPowerThrottling,
+            (&raw const state).cast(),
+            size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
+        );
     }
     #[cfg(test)]
     tests::record(job);
@@ -189,8 +190,8 @@ mod tests {
         seen.push((ctl, phase, priority, eco));
     }
 
-    /// Section 7, "Threads": the workers of a compress job run below normal; the workers of an extract, test or salvage job keep the normal priority they start
-    /// with. With `eco` every one of them also has EcoQoS.
+    /// Section 7, "Threads": with `eco` every worker has EcoQoS and those of a compress job run
+    /// below normal. Without it they all keep the normal priority they start with.
     #[test]
     fn priority_follows_the_kind_of_job() {
         // Statics: no other test's `Control` can ever have one of these addresses.
@@ -220,9 +221,10 @@ mod tests {
                     .map(|s| (s.2, s.3))
                     .collect::<Vec<_>>()
             };
+            let packing = if eco { BELOW } else { NORMAL };
             let jobs = [
-                ("compress, pack phase", of(compress, Some(PHASE_PACKING)), BELOW),
-                ("compress, every worker", of(compress, None), BELOW),
+                ("compress, pack phase", of(compress, Some(PHASE_PACKING)), packing),
+                ("compress, every worker", of(compress, None), packing),
                 ("extract", of(extract, None), NORMAL),
                 ("test", of(test, None), NORMAL),
                 ("salvage", of(salvage, None), NORMAL),

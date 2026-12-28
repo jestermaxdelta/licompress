@@ -175,7 +175,7 @@ fn cases() -> Vec<(&'static str, Profile, Vec<Node>, Vec<&'static str>)> {
         ("empty.purr", Profile::Balanced, vec![Dir("Empty", 0, Vec::new())], vec![]),
         ("text.purr", Profile::Balanced, vec![File("notes.txt", 0, words(60_000, 6))], vec![]),
         ("mixed.purr", Profile::Balanced, mixed(), vec![]),
-        ("mixed-light.purr", Profile::Light, mixed(), vec![]),
+        ("mixed-light.purr", Profile::Fast, mixed(), vec![]),
         (
             "dedup.purr",
             Profile::Balanced,

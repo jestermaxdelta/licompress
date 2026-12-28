@@ -159,7 +159,7 @@ pub(crate) fn plan_any(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) ->
 fn plan_at(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64, effort: Effort) -> Vec<Unit> {
     match class {
         FileClass::Jpeg => jpeg::plan(src, max_unit_mem, effort),
-        FileClass::Raster | FileClass::Pdf if effort == Effort::Fast => Vec::new(),
+        FileClass::Pdf if effort == Effort::Fast => Vec::new(),
         #[cfg(feature = "deflate")]
         FileClass::Png | FileClass::Zip | FileClass::Gzip | FileClass::Pdf => {
             deflate::plan(class, src, max_unit_mem, effort)

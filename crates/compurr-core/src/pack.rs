@@ -41,6 +41,11 @@ const TRIAL_MODEL: u32 = 4 << 20;
 /// is packed, checked and unpacked by one thread, so a big file is cut small enough to keep every
 /// worker busy; a cut costs at most one dictionary of context, or PPMd7's start-up.
 const SOLID_CHUNK_MAX: u64 = 16 << 20;
+/// The same for PPMd7 in the Fast profile, where a chunk must not hold up a small job.
+const FAST_TEXT_CHUNK: u64 = 1 << 20;
+/// Most text the Fast profile gives to PPMd7. It costs ten times what zstd does, so past this it
+/// would decide how long the job takes.
+const FAST_TEXT_MAX: u64 = 16 << 20;
 /// Typed units are gathered into one chunk up to this many original bytes.
 const TYPED_GROUP: u64 = 1 << 20;
 
@@ -355,8 +360,9 @@ impl Kind {
     /// Most bytes one chunk of this kind holds. It depends on the kind alone, never on the
     /// worker count or a clock, so the same input gives the same chunks at any `--threads`.
     /// STORE and the fast LZMA2 path for repetitive data keep the format's 64 MiB.
-    fn chunk_max(self) -> u64 {
+    fn chunk_max(self, fast: bool) -> u64 {
         match self {
+            Kind::Ppmd if fast => FAST_TEXT_CHUNK,
             Kind::Lzma2 | Kind::Zstd | Kind::Ppmd => SOLID_CHUNK_MAX,
             Kind::Store | Kind::Repetitive => CHUNK_MAX,
         }
@@ -480,7 +486,7 @@ fn ext_lower(name: &[u8]) -> impl Iterator<Item = u8> {
 }
 
 /// Coded size of four 64 KiB samples with zstd level 1, against their raw size.
-fn sample_choice(src: &Source, size: u64, light: bool, job: &Job) -> Option<Kind> {
+fn sample_choice(src: &Source, size: u64, fast: bool, job: &Job) -> Option<Kind> {
     let n = (size / SAMPLE as u64).min(4);
     let mut buf = vec![0u8; SAMPLE * n as usize];
     let span = size - SAMPLE as u64;
@@ -495,20 +501,20 @@ fn sample_choice(src: &Source, size: u64, light: bool, job: &Job) -> Option<Kind
         }
         filled += n;
     }
-    let coded = codec::zstd1_size(&buf[..filled]);
-    if coded >= (filled as u64 * 97).div_ceil(100) {
+    let coded = codec::zstd_size(&buf[..filled], 1);
+    if coded >= (filled as u64 * 99).div_ceil(100) {
         return Some(Kind::Store);
     }
     // Short repeated records and long runs need very little history. Check each region
     // independently so copies of the same random block don't look like short repeats.
-    if !light
+    if !fast
         && size >= TRIAL_MAX
         && coded <= filled as u64 / 200
         && buf
             .as_chunks::<SAMPLE>()
             .0
             .iter()
-            .all(|part| codec::zstd1_size(part) <= SAMPLE as u64 / 200)
+            .all(|part| codec::zstd_size(part, 1) <= SAMPLE as u64 / 200)
     {
         // Padded databases can have empty pages at all four original positions. Probe
         // between them too, scaling up to another 4 MiB without growing the buffer.
@@ -518,7 +524,7 @@ fn sample_choice(src: &Source, size: u64, light: bool, job: &Job) -> Option<Kind
             let off = (u128::from(span) * u128::from(2 * i + 1) / u128::from(2 * checks)) as u64;
             let part = &mut buf[..SAMPLE];
             if src.read_full_at(off, part).ok()? != SAMPLE
-                || codec::zstd1_size(part) > SAMPLE as u64 / 200
+                || codec::zstd_size(part, 1) > SAMPLE as u64 / 200
             {
                 return None;
             }
@@ -554,25 +560,21 @@ fn choose(
     size: u64,
     has_typed: bool,
     path: impl FnOnce() -> PathBuf,
-    light: bool,
+    fast: bool,
     gate: &Gate,
     job: &Job,
 ) -> (Kind, Transform) {
-    let plain = if light { Kind::Zstd } else { Kind::Lzma2 };
+    let plain = if fast { Kind::Zstd } else { Kind::Lzma2 };
     if info.class == FileClass::Packed {
         return (Kind::Store, Transform::None);
     }
     if has_typed {
         return (plain, Transform::None);
     }
-    if !light {
-        match info.class {
-            FileClass::Exec(compurr_typed::Arch::X86) => return (Kind::Lzma2, Transform::BcjX86),
-            FileClass::Exec(compurr_typed::Arch::Arm64) => {
-                return (Kind::Lzma2, Transform::BcjArm64);
-            }
-            _ => {}
-        }
+    match info.class {
+        FileClass::Exec(compurr_typed::Arch::X86) => return (plain, Transform::BcjX86),
+        FileClass::Exec(compurr_typed::Arch::Arm64) => return (plain, Transform::BcjArm64),
+        _ => {}
     }
     let big = size >= SAMPLE as u64;
     let src = if big {
@@ -584,12 +586,24 @@ fn choose(
         None
     };
     if let Some(src) = &src
-        && let Some(kind) = sample_choice(src, size, light, job)
+        && let Some(kind) = sample_choice(src, size, fast, job)
     {
         return (kind, Transform::None);
     }
-    if light {
-        return (Kind::Zstd, Transform::None);
+    if fast {
+        let ppmd = info.text
+            || src.filter(|_| (TRIAL_MAX..=FAST_TEXT_MAX).contains(&size)).is_some_and(|src| {
+                let stop = || job.check().is_err();
+                let trial = || {
+                    let _permit = gate.acquire(trial_mem(false), &|| job.stopped()).ok()?;
+                    let sample = mid_sample(&src, size, u64::from(GENERIC_TRIAL))?;
+                    let order = codec::PPMD_ORDER_FAST;
+                    let ppmd = codec::ppmd_size(&sample, order, TRIAL_MODEL, &stop)?;
+                    Some(ppmd * 100 <= codec::zstd_size(&sample, codec::ZSTD_LEVEL) * 88)
+                };
+                trial().unwrap_or(false)
+            });
+        return (if ppmd { Kind::Ppmd } else { Kind::Zstd }, Transform::None);
     }
     let Some(src) = src.filter(|_| size >= TRIAL_MAX || info.class == FileClass::Wav) else {
         return if info.text {
@@ -632,7 +646,8 @@ fn choose(
 }
 
 /// The codec of a generic chunk of `total` bytes whose encoder must fit in `cap` bytes.
-fn chunk_codec(kind: Kind, total: u64, cap: u64) -> Codec {
+fn chunk_codec(kind: Kind, total: u64, cap: u64, fast: bool) -> Codec {
+    let order = if fast { codec::PPMD_ORDER_FAST } else { codec::PPMD_ORDER };
     match kind {
         Kind::Store => Codec::Store,
         Kind::Repetitive => Codec::Lzma2 { dict_size: codec::LZMA2_DICT_MIN },
@@ -655,12 +670,11 @@ fn chunk_codec(kind: Kind, total: u64, cap: u64) -> Codec {
                 .next_power_of_two()
                 .clamp(u64::from(codec::PPMD_MEM_MIN), u64::from(compurr_format::PPMD_MEM_MAX))
                 as u32;
-            let est =
-                |mem_size| codec::enc_estimate(Codec::Ppmd7 { order: codec::PPMD_ORDER, mem_size });
+            let est = |mem_size| codec::enc_estimate(Codec::Ppmd7 { order, mem_size });
             while mem > codec::PPMD_MEM_MIN && est(mem) > cap {
                 mem /= 2;
             }
-            Codec::Ppmd7 { order: codec::PPMD_ORDER, mem_size: mem }
+            Codec::Ppmd7 { order, mem_size: mem }
         }
     }
 }
@@ -850,11 +864,11 @@ struct Pass<'a, 'j> {
     job: &'a Job<'j>,
     gate: &'a Gate,
     events: &'a Events,
-    /// Range hashes dedup took of every canonical file.
+    /// Range hashes dedup took of every canonical file, sorted.
     canon: &'a HashMap<u32, Vec<RangeHash>>,
     workers: usize,
     budget: u64,
-    light: bool,
+    fast: bool,
     /// The part file when every chunk is read back and checked, else None.
     check: Option<&'a Path>,
     outcome: &'a Outcome,
@@ -879,7 +893,7 @@ type RangeHash = (u64, u64, [u8; 16]);
 impl Pass<'_, '_> {
     fn canon_check(&self, entry: u32, off: u64, len: u64, hash: &[u8; 16]) {
         if let Some(list) = self.canon.get(&entry)
-            && !list.contains(&(off, len, *hash))
+            && list.binary_search(&(off, len, *hash)).is_err()
         {
             self.events.mismatch(entry, u64::MAX);
         }
@@ -898,7 +912,7 @@ fn pack(
     let ctl = job.ctl;
     let budget = crate::budget_bytes(opts);
     let workers = crate::workers(opts);
-    let light = opts.profile == Profile::Light;
+    let fast = opts.profile == Profile::Fast;
     let mut tree = scan::scan(inputs, &part.path, budget, job, warn)?;
     if tree.entries.is_empty() {
         return Err(Error::NothingToDo);
@@ -914,7 +928,8 @@ fn pack(
             e.kind == EntryKind::File && e.size > 0
         })
         .collect();
-    let typed_on = !light && opts.typed;
+    let typed_on = opts.typed;
+    let effort = if fast { Effort::Fast } else { Effort::Full };
     let infos: Vec<Option<Info>> = parallel(files.len(), workers, job, |k| {
         let entry = files[k];
         let size = tree.entries[entry as usize].size;
@@ -934,7 +949,7 @@ fn pack(
         let mut units = Vec::new();
         if typed_on {
             units = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                compurr_typed::plan(class, &src, gate.capacity(), Effort::Full)
+                compurr_typed::plan(class, &src, gate.capacity(), effort)
             }))
             .unwrap_or_default();
             let mut at = 0;
@@ -953,7 +968,7 @@ fn pack(
         }
         Some(Info {
             class,
-            text: !light && size < TRIAL_MAX && looks_like_text(head),
+            text: size < TRIAL_MAX && looks_like_text(head),
             wav_align: compurr_typed::wav_block_align(head),
             plan: if units.is_empty() && n as u64 == size && files.len() > 1 {
                 FilePlan::Tiny(*blake3::hash(head).as_bytes())
@@ -964,7 +979,7 @@ fn pack(
     });
     job.merge(job.check())?;
 
-    let canon = dedup(&mut tree, &files, &infos, workers, job);
+    let canon = dedup(&mut tree, &files, &infos, workers, fast, job);
     job.check()?;
 
     let events = Events::default();
@@ -980,7 +995,7 @@ fn pack(
             canon: &canon,
             workers,
             budget,
-            light,
+            fast,
             check: opts.verify.then_some(&part.path),
             outcome: &outcome,
         };
@@ -1033,8 +1048,10 @@ fn dedup(
     files: &[u32],
     infos: &[Option<Info>],
     workers: usize,
+    fast: bool,
     job: &Job,
 ) -> HashMap<u32, Vec<RangeHash>> {
+    let cuts = if fast { &[SOLID_CHUNK_MAX, FAST_TEXT_CHUNK][..] } else { &[SOLID_CHUNK_MAX] };
     let size_of = |k: usize| tree.entries[files[k] as usize].size;
     let mut by_size = HashMap::new();
     for (k, info) in infos.iter().enumerate() {
@@ -1128,16 +1145,19 @@ fn dedup(
         };
         for (off, len, _) in ranges(size, units) {
             let mut part = blake3::Hasher::new();
-            // The piece of an LZMA2 chunk the read is in, when the range is longer than one.
-            let mut piece = blake3::Hasher::new();
-            let mut piece_at = 0;
+            // The piece the read is in, for every size a chunk may cut the range into.
+            let mut pieces: Vec<_> = cuts
+                .iter()
+                .filter(|&&cut| len > cut)
+                .map(|&cut| (cut, 0, blake3::Hasher::new()))
+                .collect();
             let mut done = 0;
             while done < len {
                 if job.stopped() {
                     return None;
                 }
-                let piece_left = piece_at + SOLID_CHUNK_MAX - done;
-                let n = (len - done).min(piece_left).min(buf.len() as u64) as usize;
+                let next = pieces.iter().map(|(cut, at, _)| at + cut).min().unwrap_or(len);
+                let n = (len.min(next) - done).min(buf.len() as u64) as usize;
                 if src.read_full_at(off + done, &mut buf[..n]).ok()? != n {
                     return None;
                 }
@@ -1146,17 +1166,18 @@ fn dedup(
                     part.update(&buf[..n]);
                 }
                 done += n as u64;
-                if len > SOLID_CHUNK_MAX {
+                for (cut, at, piece) in &mut pieces {
                     piece.update(&buf[..n]);
-                    if done == len || done == piece_at + SOLID_CHUNK_MAX {
-                        list.push((off + piece_at, done - piece_at, hash16(&piece)));
-                        piece = blake3::Hasher::new();
-                        piece_at = done;
+                    if done == len || done == *at + *cut {
+                        list.push((off + *at, done - *at, hash16(piece)));
+                        piece.reset();
+                        *at = done;
                     }
                 }
             }
             list.push((off, len, hash16(if len == size { &whole } else { &part })));
         }
+        list.sort_unstable();
         Some((*whole.finalize().as_bytes(), list))
     });
     let mut first = HashMap::new();
@@ -1401,7 +1422,8 @@ fn typed_unit(pass: &Pass, entry: u32, unit: &Unit) -> Option<(Vec<u8>, Extent)>
     // route or coder is ever chosen from a clock.
     let started = Instant::now();
     let enc = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        compurr_typed::encode(unit, &raw, Effort::Full, pass.check.is_some())
+        let effort = if pass.fast { Effort::Fast } else { Effort::Full };
+        compurr_typed::encode(unit, &raw, effort, pass.check.is_some())
     }));
     let ms = started.elapsed().as_nanos().div_ceil(1_000_000) as u64;
     pass.outcome.unit_ms.fetch_max(ms, Ordering::Relaxed);
@@ -1476,7 +1498,7 @@ fn generic_plans<'a>(
             size,
             accepted(k).contains(&true),
             || tree.path(entry),
-            pass.light,
+            pass.fast,
             pass.gate,
             pass.job,
         )
@@ -1490,23 +1512,37 @@ fn generic_plans<'a>(
     let choices = parallel(large.len(), pass.workers, pass.job, |i| Some(choice(large[i])));
     drop(large);
     let mut choices = choices.into_iter();
-    let mut pieces = Vec::new();
+    let mut chosen = Vec::with_capacity(todo.len());
     for &k in todo {
         if pass.job.stopped() {
-            break;
+            return Vec::new();
         }
+        let small = tree.entries[files[k] as usize].size < SAMPLE as u64;
+        let Some(choice) = (if small { Some(choice(k)) } else { choices.next().flatten() }) else {
+            return Vec::new();
+        };
+        chosen.push(choice);
+    }
+    if pass.fast {
+        // PPMd7 is worth its time on text, but only while there is little of it: the smallest
+        // files first, as they gain the most from sharing a chunk.
+        let size = |i: usize| tree.entries[files[todo[i]] as usize].size;
+        let mut text: Vec<_> = (0..todo.len()).filter(|&i| chosen[i].0 == Kind::Ppmd).collect();
+        text.sort_by_key(|&i| size(i));
+        let mut left = FAST_TEXT_MAX;
+        for i in text {
+            left = left.saturating_sub(size(i));
+            if left == 0 {
+                chosen[i].0 = Kind::Zstd;
+            }
+        }
+    }
+    let mut pieces = Vec::new();
+    for (&k, (kind, transform)) in todo.iter().zip(chosen) {
         let entry = files[k];
         let size = tree.entries[entry as usize].size;
         let info = infos[k].as_ref().expect("live file");
         let acc = accepted(k);
-        let (kind, transform) = if size < SAMPLE as u64 {
-            choice(k)
-        } else {
-            let Some(choice) = choices.next().flatten() else {
-                break;
-            };
-            choice
-        };
         for (off, len, unit) in ranges(size, if acc.is_empty() { &[] } else { info.units() }) {
             if unit.is_some_and(|u| acc[u]) {
                 continue;
@@ -1514,7 +1550,7 @@ fn generic_plans<'a>(
             // A range longer than a chunk of its codec is cut from its start.
             let mut at = 0;
             while at < len {
-                let part = (len - at).min(kind.chunk_max());
+                let part = (len - at).min(kind.chunk_max(pass.fast));
                 pieces.push((
                     kind,
                     info.class,
@@ -1537,7 +1573,9 @@ fn generic_plans<'a>(
     let mut plans: Vec<(Kind, u64, Vec<Piece>)> = Vec::new();
     for (kind, _, piece) in pieces {
         match plans.last_mut() {
-            Some((k, total, list)) if *k == kind && *total + piece.len <= kind.chunk_max() => {
+            Some((k, total, list))
+                if *k == kind && *total + piece.len <= kind.chunk_max(pass.fast) =>
+            {
                 *total += piece.len;
                 list.push(piece);
             }
@@ -1547,7 +1585,7 @@ fn generic_plans<'a>(
     plans
         .into_iter()
         .map(|(kind, total, pieces)| ChunkPlan {
-            codec: chunk_codec(kind, total, cap),
+            codec: chunk_codec(kind, total, cap, pass.fast),
             repetitive: kind == Kind::Repetitive,
             total,
             pieces,
@@ -1760,7 +1798,7 @@ fn build_index(
                 parts.next().unwrap_or(0),
             ),
             profile: match opts.profile {
-                Profile::Light => 0,
+                Profile::Fast => 0,
                 Profile::Balanced => 1,
             },
             max_unit_mem_kib: 0,

@@ -9,14 +9,15 @@ use lzma_rust2::filter::delta::{DeltaReader, DeltaWriter};
 use lzma_rust2::{Lzma2Options, Lzma2Reader, Lzma2Writer};
 use ppmd_rust::{Ppmd7Decoder, Ppmd7Encoder};
 
-/// zstd runs on levels 1 (`zstd1_size`) and 3 only: libzstd is built without the greedy, lazy and
-/// optimal block compressors (`CFLAGS` in `.cargo/config.toml`), so a higher level would fall back
-/// to the double-fast compressor without saying so, or fail.
-pub(crate) const ZSTD_LEVEL: i32 = 3;
-pub(crate) const ZSTD_WINDOW_LOG: u8 = 21;
+/// Most size for its time of all levels. libzstd is built without the block compressors of level 12
+/// and up (`CFLAGS` in `.cargo/config.toml`): it would fall back to a weaker one without saying so.
+pub(crate) const ZSTD_LEVEL: i32 = 9;
+pub(crate) const ZSTD_WINDOW_LOG: u8 = 22;
 pub(crate) const LZMA2_DICT_MAX: u32 = 4 << 20;
 pub(crate) const LZMA2_DICT_MIN: u32 = 64 << 10;
 pub(crate) const PPMD_ORDER: u8 = 6;
+/// Order of the Fast profile, which is quicker.
+pub(crate) const PPMD_ORDER_FAST: u8 = 5;
 pub(crate) const PPMD_MEM_MIN: u32 = 1 << 20;
 pub(crate) const MIB: u64 = 1 << 20;
 
@@ -30,8 +31,8 @@ pub(crate) fn lzma2_options(dict_size: u32) -> Lzma2Options {
 pub(crate) fn enc_estimate(codec: Codec) -> u64 {
     match codec {
         Codec::Store => 0,
-        // Measured about 5 MiB for level 3 with a 2 MiB window.
-        Codec::Zstd { .. } => 8 * MIB,
+        // Measured about 16 MiB per encoder for level 9 with a 4 MiB window.
+        Codec::Zstd { .. } => 24 * MIB,
         Codec::Lzma2 { dict_size } => {
             u64::from(lzma2_options(dict_size).lzma_options.get_memory_usage()) * 1024 + 3 * MIB
         }
@@ -54,6 +55,7 @@ impl<W: Write> Encoder<W> {
             Codec::Store => Encoder::Store(out),
             Codec::Zstd { window_log } => {
                 let mut enc = zstd::stream::write::Encoder::new(out, ZSTD_LEVEL)?;
+
                 enc.set_pledged_src_size(Some(len))?;
                 enc.include_checksum(false)?;
                 enc.include_contentsize(true)?;
@@ -240,11 +242,10 @@ pub(crate) fn ppmd_size(
     enc.finish(false).ok().map(|count| count.0)
 }
 
-/// Coded size of `data` with zstd level 1 (besides `ZSTD_LEVEL` the only level this build of
-/// libzstd has the block compressor for).
-pub(crate) fn zstd1_size(data: &[u8]) -> u64 {
+/// Coded size of `data` with zstd.
+pub(crate) fn zstd_size(data: &[u8], level: i32) -> u64 {
     let run = || -> io::Result<u64> {
-        let mut enc = zstd::stream::write::Encoder::new(Count::default(), 1)?;
+        let mut enc = zstd::stream::write::Encoder::new(Count::default(), level)?;
         enc.write_all(data)?;
         Ok(enc.finish()?.0)
     };
@@ -333,7 +334,7 @@ mod tests {
         let go = || false;
         assert!(lzma2_size(&data, 1 << 20, &go).unwrap() < data.len() as u64);
         assert!(ppmd_size(&data, 6, 16 << 20, &go).unwrap() < data.len() as u64);
-        assert!(zstd1_size(&data) < data.len() as u64);
+        assert!(zstd_size(&data, 1) < data.len() as u64);
         assert_eq!(delta(&[1, 2, 3, 4], 1), [1, 1, 1, 1]);
         // The LZMA2 estimate for a 4 MiB dictionary is in the tens of MiB.
         let est = enc_estimate(Codec::Lzma2 { dict_size: 4 << 20 });

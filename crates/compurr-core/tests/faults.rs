@@ -97,7 +97,7 @@ fn a_read_error_mid_file_drops_the_file_and_discards_its_bytes() {
     let l = compress(
         std::slice::from_ref(&src),
         &Dest::Dir(t.join("light")),
-        &opts(Profile::Light),
+        &opts(Profile::Fast),
         &ctl,
     )
     .unwrap();
@@ -115,7 +115,7 @@ fn files_that_shrink_or_grow_are_stored_as_read_and_flagged() {
     write(&src.join("empty shrink-0.txt"), &body);
     write(&src.join("g grow-10.txt"), &body);
     let ctl = Control::new();
-    for profile in [Profile::Balanced, Profile::Light] {
+    for profile in [Profile::Balanced, Profile::Fast] {
         let s = compress(
             std::slice::from_ref(&src),
             &Dest::Dir(t.join(format!("{profile:?}"))),

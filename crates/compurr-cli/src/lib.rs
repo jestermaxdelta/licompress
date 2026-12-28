@@ -29,7 +29,8 @@ purr auto [options] PATH...     what a drop does: extract each if every PATH is 
 purr --version | --help
 
 options for c and auto:
-  --light               Light profile (default Balanced)
+  --fast                quickest, and still smaller than ZIP (default)
+  --balanced            smallest result, takes longer
   --budget MIB          job memory budget (default 0: 1/16 of the PC's memory, 256 to 1024)
   --threads N           worker threads (default automatic)
   --eco                 EcoQoS and half the workers
@@ -98,7 +99,7 @@ fn parse(args: &[OsString]) -> Result<Parsed, String> {
     let mut a = Args {
         cmd,
         paths: Vec::new(),
-        opts: Options::default(),
+        opts: Options { profile: Profile::Fast, ..Options::default() },
         out: None,
         salvage: false,
         events: false,
@@ -114,7 +115,9 @@ fn parse(args: &[OsString]) -> Result<Parsed, String> {
         }
         match &*text {
             "--" => only_paths = true,
-            "--light" => a.opts.profile = Profile::Light,
+            // `--light` is what 0.1.0 called it.
+            "--fast" | "--light" => a.opts.profile = Profile::Fast,
+            "--balanced" => a.opts.profile = Profile::Balanced,
             "--budget" => a.opts.budget_mib = number(it.next(), "--budget")?,
             "--threads" => a.opts.threads = number(it.next(), "--threads")?,
             "--eco" => a.opts.eco = true,
@@ -629,9 +632,9 @@ fn json_done(
     archive: Option<(u8, u64)>,
 ) -> String {
     let o = &a.opts;
-    let light = match archive {
+    let fast = match archive {
         Some((profile, _)) => profile == 0,
-        None => o.profile == Profile::Light,
+        None => o.profile == Profile::Fast,
     };
     let need = archive.map_or(String::new(), |(_, n)| format!("\"decode_need_bytes\":{n},"));
     // Only `c` runs typed encoders.
@@ -674,7 +677,7 @@ fn json_done(
         s.elapsed_ms,
         sys::peak_commit(),
         env!("CARGO_PKG_VERSION"),
-        if light { "light" } else { "balanced" },
+        if fast { "fast" } else { "balanced" },
         compurr_core::budget_bytes(o) >> 20,
         compurr_core::workers(o),
         o.eco,

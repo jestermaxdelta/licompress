@@ -89,7 +89,7 @@ const CMD_PAUSE: usize = 110;
 const CMD_CANCEL: usize = 111;
 const CMD_PINNED: usize = 120;
 const CMD_TOPMOST: usize = 121;
-const CMD_LIGHT: usize = 131;
+const CMD_BALANCED: usize = 130;
 const CMD_MEMORY_512: usize = 141;
 const CMD_SIZE_128: usize = 152;
 const CMD_QUIET_ALWAYS: usize = 161;
@@ -900,7 +900,7 @@ fn menu_settings_reach_the_test_key_and_unregister_removes_it() {
     assert_eq!(app.q(CANVAS), compurr_mascot::canvas_px(128, dpi) as isize);
     app.command(CMD_TOPMOST);
     app.command(CMD_MEMORY_512);
-    app.command(CMD_LIGHT);
+    app.command(CMD_BALANCED);
     app.command(CMD_QUIET_ALWAYS);
     app.command(CMD_MOTION_MINIMAL);
     app.command(CMD_AUTOSTART);
@@ -910,7 +910,7 @@ fn menu_settings_reach_the_test_key_and_unregister_removes_it() {
         ("SizeDip", 128),
         ("Topmost", 0),
         ("BudgetMiB", 512),
-        ("Profile", 0),
+        ("Profile", 1),
         ("Quiet", 1),
         ("Motion", 2),
         ("Pinned", 0),

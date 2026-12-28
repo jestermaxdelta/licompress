@@ -32,7 +32,9 @@ const FIXED: u64 = 32 << 20;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Profile {
-    Light,
+    /// Smaller than ZIP in a fraction of its time. The command line and the app start with it.
+    Fast,
+    /// Smallest result; takes several times longer.
     Balanced,
 }
 
@@ -264,8 +266,7 @@ pub fn workers(opts: &Options) -> usize {
 pub(crate) struct Job<'a> {
     pub ctl: &'a Control,
     pub eco: bool,
-    /// A compress job, its verify pass included: its workers run below normal priority. False
-    /// (extract, test, salvage): workers keep the priority they start with (section 7, "Threads").
+    /// A compress job: with `eco` its workers run below normal priority (section 7, "Threads").
     pub compress: bool,
     abort: AtomicBool,
     error: Mutex<Option<Error>>,
