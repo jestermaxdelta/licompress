@@ -1,4 +1,6 @@
 """Checks for the release links and documentation that people actually see."""
+import json
+from statistics import median
 import unittest
 
 import lint
@@ -9,6 +11,20 @@ class Readme(unittest.TestCase):
 
     def test_current_page(self):
         self.assertEqual(list(lint.problems(self.page)), [])
+
+    def test_published_sizes_match_the_release_run(self):
+        bench = lint.ROOT / "bench"
+        notes = (bench / "EXAMPLES.md").read_text(encoding="utf-8")
+        cases = json.loads((bench / "results/examples-0.1.0.json").read_text(encoding="utf-8"))["cases"]
+        for case, row in cases.items():
+            sizes = [row["bytes"], median(row["balanced"]["archive_bytes"]),
+                     median(row["light"]["archive_bytes"]), row["zip_bytes"]]
+            columns = " | ".join(f"{value:,}" for value in sizes)
+            with self.subTest(case=case):
+                self.assertIn(f'| {row["files"]} | {columns} |', notes)
+                if case == "source":
+                    for value in sizes[:3]:
+                        self.assertIn(f"{value:,}", self.page)
 
     def test_bad_links_and_unsupported_content(self):
         for fragment in ("[anchor](#missing)", "[file](../outside.exe)", "[other](https://example.com)",

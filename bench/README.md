@@ -1,6 +1,8 @@
 # Compurr benchmarks
 
-Measure compression, memory use, startup and idle cost on Windows 11. Use Python 3.12 or later with FFmpeg on PATH. Build the [release binaries](../GUIDE.md) first.
+For results from the Windows download, [compare Balanced, Light and ZIP](EXAMPLES.md). The seven examples include the release itself, Office documents, web JPEGs and files that grow. The script there runs without a Rust build.
+
+The full harness below measures compression, memory use, startup and idle cost on Windows 11. Use Python 3.12 or later with FFmpeg on PATH. Build the [release binaries](../GUIDE.md) first.
 
 ## Plan a run
 
