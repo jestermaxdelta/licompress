@@ -1,0 +1,10 @@
+lzma-rust2 0.26.0, vendored for Compurr under Apache-2.0 (see LICENSE)
+
+Upstream https://github.com/hasenbanck/lzma-rust2
+Commit 3913b2421ca9f933eb7550ee802375e55dbd05ff
+Published crate SHA-256
+4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5
+
+This copy includes the library sources, README, license and upstream revision.
+Compurr uses the published manifest without the redundant homepage, examples,
+tests, benchmark or development dependencies.

@@ -53,3 +53,5 @@ opt-level = 1
 # preflate-rs 0.7.6 with the bounded recreate (vendor/preflate-rs/NOTICE lists the changes).
 [patch.crates-io]
 preflate-rs = { path = "vendor/preflate-rs" }
+# The local encoder patch and its provenance are listed in vendor/lzma-rust2/NOTICE.
+lzma-rust2 = { path = "vendor/lzma-rust2" }
