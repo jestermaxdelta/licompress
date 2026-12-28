@@ -432,8 +432,10 @@ pub(crate) fn plan(
             }
             return vec![unit(0, len, mem, kind, Vec::new(), 0, 0)];
         }
-        // Avoid both tiny images dominated by setup and large, highly expanded pixel data.
-        if fast && (!(256 << 10..=1 << 20).contains(&len) || plain > 1280 << 10) {
+        // Prediction and PPMd cost scale with the filtered pixel rows. Use IHDR to cap
+        // work per input byte before reading IDAT, as well as the total per image.
+        if fast && (!(256 << 10..=1 << 20).contains(&len) || plain > 1280 << 10 || plain > 3 * len)
+        {
             return Vec::new();
         }
         plain
@@ -2097,6 +2099,25 @@ mod tests {
         assert!(units[0].len <= ZIP_GROUP_MAX);
         assert!(units[2].len > ZIP_GROUP_MAX);
         assert_eq!(units[2].offset + units[2].len, zip.len() as u64);
+    }
+
+    #[test]
+    fn fast_png_limits_filtered_rows_per_input_byte() {
+        let mut data = fixture("png_idat_split.png");
+        data.resize(256 << 10, 0);
+        // 768 grayscale rows, including one filter byte per row.
+        data[20..24].copy_from_slice(&768u32.to_be_bytes());
+        data[24..29].copy_from_slice(&[8, 0, 0, 0, 0]);
+        for width in [1023u32, 1024] {
+            data[16..20].copy_from_slice(&width.to_be_bytes());
+            let src = SliceSource(&data);
+            assert_eq!(png_plain_len(&src), Some(768 * (1 + u64::from(width))));
+            assert_eq!(
+                plan(FileClass::Png, &src, u64::MAX, Effort::Fast).len(),
+                usize::from(width == 1023)
+            );
+            assert_eq!(plan(FileClass::Png, &src, u64::MAX, Effort::Full).len(), 1);
+        }
     }
 
     #[test]
