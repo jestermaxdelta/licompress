@@ -70,6 +70,33 @@ pub(crate) fn open(path: &Path) -> Result<Archive, Error> {
     })
 }
 
+impl Archive {
+    /// Reads every data frame once more, in file order, and checks its tag. Decodes nothing.
+    pub(crate) fn frames_intact(&self, job: &Job) -> Result<bool, Error> {
+        let read = |e| open_error(&self.path, FormatError::Io(e));
+        let file = File::open(&self.path).map_err(read)?;
+        let mut reader = Reader::attach(
+            BufReader::with_capacity(64 << 10, file),
+            self.base,
+            self.header_len,
+            self.index_offset,
+            self.index.chunks.len() as u32,
+        );
+        let mut payload = Vec::new();
+        let mut more = reader.seek_frame(u64::from(self.header_len)).map(|()| true);
+        loop {
+            match more {
+                Ok(true) => {}
+                Ok(false) => return Ok(true),
+                Err(FormatError::Io(e)) => return Err(read(e)),
+                Err(_) => return Ok(false),
+            }
+            job.check()?;
+            more = reader.next_frame(&mut payload).map(|f| f.is_some());
+        }
+    }
+}
+
 /// What failed. `(chunk, None)` is every extent of a chunk; `(chunk, Some(k))` only its typed
 /// extent `k` (the chunk's stream itself was fine).
 #[derive(Default, Debug)]

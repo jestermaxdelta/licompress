@@ -89,10 +89,8 @@ pub(crate) fn compress(
                 std::thread::park_timeout(Duration::from_millis(50));
             }
         });
-        let r = run(&ext_inputs, &mut part, file, opts, &job, &warn, started);
-        done.store(true, Ordering::Relaxed);
-        guard.thread().unpark();
-        r
+        let _stop = StopGuard(done, guard.thread());
+        run(&ext_inputs, &mut part, file, opts, &job, &warn, started)
     });
     if ctl.cancel.load(Ordering::Relaxed) && result.is_err() {
         return Err(Error::Cancelled);
@@ -107,6 +105,17 @@ pub(crate) fn compress(
 }
 
 use crate::io_error;
+
+/// Ends the thread that watches for a cancel when the job ends, by a panic too: the scope around
+/// both waits for it.
+struct StopGuard<'a>(&'a AtomicBool, &'a std::thread::Thread);
+
+impl Drop for StopGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+        self.1.unpark();
+    }
+}
 
 /// The part file of a compress job and its journal: the part is removed on drop unless published,
 /// then the journal, unless the part is still there.
@@ -239,11 +248,16 @@ fn run(
     let verify_start = Instant::now();
     if let Some(digest) = packed.digest {
         // Every chunk was read back and decoded by the worker that wrote it. What is left is the
-        // file table and the end of the file.
+        // file table, the end of the file, and that nothing written later touched those chunks.
         ctl.phase.store(PHASE_VERIFYING, Ordering::Relaxed);
         job.check()?;
+        crate::fail::packed(&part.path, &shown_final);
         let same = match crate::decode::open(&part.path) {
-            Ok(ar) => ar.len == packed.archive_len && index_digest(&ar.index) == digest,
+            Ok(ar) => {
+                ar.len == packed.archive_len
+                    && index_digest(&ar.index) == digest
+                    && ar.frames_intact(job)?
+            }
             Err(e @ Error::Io { .. }) => return Err(e),
             Err(_) => false,
         };
@@ -1231,7 +1245,8 @@ fn lanes(
         works.push(Work::Typed(&units[from..to], &accepted[from..to]));
         from = to;
     }
-    let plans = generic_plans(pass, files, infos, &plain, &|_| &[]);
+    let mut text_left = FAST_TEXT_MAX;
+    let plans = generic_plans(pass, files, infos, &plain, &|_| &[], &mut text_left);
     works.extend(plans.iter().map(Work::Generic));
     let mut chunks = run_works(pass, &works, 0, tx)?;
     drop(works);
@@ -1245,7 +1260,7 @@ fn lanes(
         spans.insert(k, &accepted[at..at + n]);
         at += n;
     }
-    let plans = generic_plans(pass, files, infos, &typed, &|k| spans[&k]);
+    let plans = generic_plans(pass, files, infos, &typed, &|k| spans[&k], &mut text_left);
     chunks.extend(run_generic(pass, &plans, chunks.len(), tx)?);
 
     // Duplicates of a canonical file that changed or failed are packed as ordinary files.
@@ -1264,7 +1279,7 @@ fn lanes(
                 tree.entries[files[k] as usize].dup_of.is_some_and(|c| bad_canon.contains(&c))
             })
             .collect();
-        let plans = generic_plans(pass, files, infos, &demoted, &|_| &[]);
+        let plans = generic_plans(pass, files, infos, &demoted, &|_| &[], &mut text_left);
         chunks.extend(run_generic(pass, &plans, chunks.len(), tx)?);
     }
     Ok((chunks, bad_canon))
@@ -1490,6 +1505,7 @@ fn generic_plans<'a>(
     infos: &[Option<Info>],
     todo: &[usize],
     accepted: &(dyn Fn(usize) -> &'a [bool] + Sync),
+    text_left: &mut u64,
 ) -> Vec<ChunkPlan> {
     let tree = pass.tree;
     let choice = |k: usize| {
@@ -1532,11 +1548,11 @@ fn generic_plans<'a>(
         let size = |i: usize| tree.entries[files[todo[i]] as usize].size;
         let mut text: Vec<_> = (0..todo.len()).filter(|&i| chosen[i].0 == Kind::Ppmd).collect();
         text.sort_by_key(|&i| size(i));
-        let mut left = FAST_TEXT_MAX;
         for i in text {
-            left = left.saturating_sub(size(i));
-            if left == 0 {
+            if size(i) > *text_left {
                 chosen[i].0 = Kind::Zstd;
+            } else {
+                *text_left -= size(i);
             }
         }
     }

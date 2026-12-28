@@ -3,8 +3,9 @@
 //!
 //! Source markers: `failread-N` (a read error at offset N and after), `shrink-N` (end of file at
 //! N), `grow-N` (the size check after reading sees N more bytes), `mutate` (reads of the pack
-//! phase see byte 0 flipped). Output markers: `failwrite-N` (a write error after N bytes) and
-//! `diskfull-N` (ERROR_DISK_FULL after N bytes).
+//! phase see byte 0 flipped). Output markers: `failwrite-N` (a write error after N bytes),
+//! `diskfull-N` (ERROR_DISK_FULL after N bytes), `flipbyte-N` (byte N of the finished part file is
+//! flipped before the last check) and `panicdone` (a panic at that point).
 
 use std::path::Path;
 
@@ -55,4 +56,25 @@ pub(crate) fn write_fault(path: &Path) -> Option<(u64, i32)> {
         let _ = path;
         None
     }
+}
+
+/// Called with the finished part file, before the last check.
+pub(crate) fn packed(part: &Path, output: &Path) {
+    #[cfg(feature = "failpoints")]
+    {
+        use std::io::{Read, Seek, SeekFrom, Write};
+        if output.file_name().is_some_and(|n| n.to_string_lossy().contains("panicdone")) {
+            panic!("panicdone");
+        }
+        if let Some(n) = marker(output, "flipbyte-") {
+            let mut f = std::fs::File::options().read(true).write(true).open(part).unwrap();
+            let mut byte = [0];
+            f.seek(SeekFrom::Start(n)).unwrap();
+            f.read_exact(&mut byte).unwrap();
+            f.seek(SeekFrom::Start(n)).unwrap();
+            f.write_all(&[!byte[0]]).unwrap();
+        }
+    }
+    #[cfg(not(feature = "failpoints"))]
+    let _ = (part, output);
 }
