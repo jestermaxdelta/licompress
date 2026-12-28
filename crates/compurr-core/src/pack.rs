@@ -18,7 +18,7 @@ use compurr_format::{
     ArchiveInfo, CHUNK_MAX, Chunk, Codec, DISCARD, EntryKind, Extent, FRAME_MAX, FormatError,
     Index, MEM_KIB_MAX, Transform, Writer,
 };
-use compurr_typed::{FileClass, Unit};
+use compurr_typed::{Effort, FileClass, Unit};
 use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
 
 use crate::codec::{self, Encoder, Filter, MIB};
@@ -891,6 +891,7 @@ struct Pass<'a, 'j> {
     /// Range hashes dedup took of every canonical file.
     canon: &'a HashMap<u32, Vec<RangeHash>>,
     workers: usize,
+    verified_later: bool,
     /// The longest typed `encode` call so far, in milliseconds.
     unit_ms: &'a AtomicU64,
 }
@@ -958,7 +959,7 @@ fn pack(
         let mut units = Vec::new();
         if typed_on && !no_typed.contains(&path) {
             units = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                compurr_typed::plan(class, &src, gate.capacity())
+                compurr_typed::plan(class, &src, gate.capacity(), Effort::Full)
             }))
             .unwrap_or_default();
             let mut at = 0;
@@ -1005,6 +1006,7 @@ fn pack(
             events: &events,
             canon: &canon,
             workers,
+            verified_later: opts.verify,
             unit_ms: &unit_ms,
         };
         let result = lanes(&pass, &files, &infos, &tx, &mut fallbacks, light, budget);
@@ -1273,7 +1275,9 @@ fn typed_unit(pass: &Pass, entry: u32, unit: &Unit, budget: u64) -> UnitResult {
     // Timed for the report only (`typed_unit_max_ms`, the longest wait a cancel can meet): no
     // route or coder is ever chosen from a clock.
     let started = Instant::now();
-    let enc = std::panic::catch_unwind(AssertUnwindSafe(|| compurr_typed::encode(unit, &raw)));
+    let enc = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        compurr_typed::encode(unit, &raw, Effort::Full, pass.verified_later)
+    }));
     let ms = started.elapsed().as_nanos().div_ceil(1_000_000) as u64;
     pass.unit_ms.fetch_max(ms, Ordering::Relaxed);
     let enc = enc.ok().flatten()?;

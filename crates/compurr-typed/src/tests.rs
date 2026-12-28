@@ -180,7 +180,7 @@ pub(crate) fn round_trip_within(name: &str, data: &[u8], max_unit_mem: u64) -> V
         end = unit.offset + unit.len;
         assert!(end <= data.len() as u64, "{name}: unit past the end");
         let raw = &data[unit.offset as usize..end as usize];
-        let (enc, enc_peak) = peak_of(|| encode(&unit, raw));
+        let (enc, enc_peak) = peak_of(|| encode(&unit, raw, Effort::Full, false));
         let enc_peak = enc_peak + raw.len() as u64;
         assert!(
             enc_peak <= unit.enc_mem,
@@ -397,7 +397,7 @@ fn measure_samples() {
             pos = end;
             let raw = &data[start..end];
             let (t, cpu) = (Instant::now(), cpu_seconds());
-            let (enc, peak) = peak_of(|| encode(unit, raw));
+            let (enc, peak) = peak_of(|| encode(unit, raw, Effort::Full, false));
             let secs = t.elapsed().as_secs_f64();
             enc_cpu += cpu_seconds() - cpu;
             enc_s += secs;
@@ -515,7 +515,7 @@ fn pixels_decline_non_zero_row_padding() {
     // bmp_24 is 13 pixels wide: 39 bytes of pixels, then one pad byte per row.
     data[unit.offset as usize + 39] = 7;
     let raw = &data[unit.offset as usize..(unit.offset + unit.len) as usize];
-    assert!(encode(&unit, raw).is_none());
+    assert!(encode(&unit, raw, Effort::Full, false).is_none());
 }
 
 /// Each ship-gate switch in `routes.rs` gates public `plan` for its route: units come back
@@ -535,7 +535,11 @@ fn switches_gate_public_plan() {
         let data = fixture(name);
         let src = SliceSource(&data);
         assert_eq!(!plan_any(class, &src, u64::MAX).is_empty(), built, "{name}");
-        assert_eq!(!plan(class, &src, u64::MAX).is_empty(), switch && built, "{name}");
+        assert_eq!(
+            !plan(class, &src, u64::MAX, Effort::Full).is_empty(),
+            switch && built,
+            "{name}"
+        );
     }
 }
 
@@ -584,7 +588,12 @@ fn decode_refuses_limits_below_the_need() {
         let (unit, enc) = plan_any(class_of(&data), &SliceSource(&data), u64::MAX)
             .into_iter()
             .find_map(|u| {
-                let enc = encode(&u, &data[u.offset as usize..(u.offset + u.len) as usize])?;
+                let enc = encode(
+                    &u,
+                    &data[u.offset as usize..(u.offset + u.len) as usize],
+                    Effort::Full,
+                    false,
+                )?;
                 Some((u, enc))
             })
             .unwrap_or_else(|| panic!("{name}: no unit encodes"));
@@ -744,7 +753,7 @@ fn fuzz_route(route: &str, class: FileClass, seeds: &[&str], seed: u64) -> FuzzS
     for s in &seeds {
         for unit in plan_any(class, &SliceSource(s), u64::MAX) {
             let raw = &s[unit.offset as usize..(unit.offset + unit.len) as usize];
-            if let Some(enc) = encode(&unit, raw) {
+            if let Some(enc) = encode(&unit, raw, Effort::Full, false) {
                 blobs.push((unit.transform, unit.len, enc));
             }
         }
@@ -771,7 +780,7 @@ fn fuzz_route(route: &str, class: FileClass, seeds: &[&str], seed: u64) -> FuzzS
             end = unit.offset + unit.len;
             let raw = &input[unit.offset as usize..end as usize];
             st.units += 1;
-            let (enc, peak) = peak_of(|| guarded(route, || encode(unit, raw)));
+            let (enc, peak) = peak_of(|| guarded(route, || encode(unit, raw, Effort::Full, false)));
             assert!(
                 peak + raw.len() as u64 <= unit.enc_mem + FUZZ_SLACK,
                 "{route} {case}: encode allocated {peak} for an estimate of {}",

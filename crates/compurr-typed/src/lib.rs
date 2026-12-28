@@ -133,10 +133,17 @@ fn route_enabled(class: FileClass) -> bool {
     }
 }
 
+/// How much work to spend finding and compressing typed extents.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Effort {
+    Fast,
+    Full,
+}
+
 /// Finds the typed units of one file. Units are sorted by offset and do not overlap; bytes outside
 /// every unit take the generic lane. Returns an empty Vec when the class has no typed route, the
 /// file is malformed, a read fails, or a unit would need more than `max_unit_mem` bytes.
-pub fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {
+pub fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64, _effort: Effort) -> Vec<Unit> {
     if !route_enabled(class) {
         return Vec::new();
     }
@@ -169,7 +176,10 @@ pub struct Encoded {
 
 /// Encodes `raw` (exactly the unit's bytes). None when the transform does not apply, fails, or does
 /// not pay by the route's own rule; the caller then sends the range through the generic lane.
-pub fn encode(unit: &Unit, raw: &[u8]) -> Option<Encoded> {
+///
+/// Set `verified_later` only when the caller decodes and hashes the stored blob before
+/// publication. In that case the encoder may omit its own reconstruction check.
+pub fn encode(unit: &Unit, raw: &[u8], _effort: Effort, _verified_later: bool) -> Option<Encoded> {
     if raw.len() as u64 != unit.len {
         return None;
     }

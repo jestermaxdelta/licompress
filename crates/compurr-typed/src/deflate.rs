@@ -1672,7 +1672,7 @@ mod tests {
             let data = fixture(name);
             for unit in plan_any(class_of(&data), &SliceSource(&data), u64::MAX) {
                 let raw = &data[unit.offset as usize..(unit.offset + unit.len) as usize];
-                let Some(enc) = crate::encode(&unit, raw) else {
+                let Some(enc) = crate::encode(&unit, raw, crate::Effort::Full, false) else {
                     continue;
                 };
                 let pack = unpack(&enc.blob);
@@ -2091,7 +2091,7 @@ mod tests {
         unit.hint.deflate.as_mut().unwrap().analyse_room = room;
         let cut = survey(&deflate, u64::MAX, room).unwrap();
         assert_eq!(cut.plain, 6 * EACH, "blocks that fit the tight room");
-        let enc = crate::encode(unit, &file).expect("coded in part");
+        let enc = crate::encode(unit, &file, crate::Effort::Full, false).expect("coded in part");
         assert_eq!(analyse_need(&cut), room, "the count holds the six blocks only");
         // The two blocks left literal are noise of 7.2 bits a byte to the body coders.
         assert!(enc.blob.len() as u64 > 2 * EACH * 7 / 8);
@@ -2182,7 +2182,8 @@ mod tests {
             let whole = survey(&deflate, u64::MAX, u64::MAX).unwrap();
             assert!(analyse_need(&whole) > room, "{name}: passes the room");
             let raw = &file[unit.offset as usize..(unit.offset + unit.len) as usize];
-            let parts = crate::encode(unit, raw).map(|enc| heads(&unpack(&enc.blob), unit.len));
+            let parts = crate::encode(unit, raw, crate::Effort::Full, false)
+                .map(|enc| heads(&unpack(&enc.blob), unit.len));
             let coded: Vec<u64> =
                 parts.iter().flatten().filter(|p| p.0 == DEFLATE).map(|p| p.1[0]).collect();
             println!("{name}: DEFLATE parts {coded:?} of a {}-byte stream", deflate.len());
@@ -2457,7 +2458,8 @@ mod tests {
                 assert_eq!(entries > cap, over, "{name}: {entries} entries, cap {cap}");
                 let b = Builder::new(raw, hint.plain_budget, room);
                 let (coded, peak) = peak_of(|| b.analyse(member, plain).is_some());
-                let (_, enc_peak) = peak_of(|| crate::encode(unit, raw));
+                let (_, enc_peak) =
+                    peak_of(|| crate::encode(unit, raw, crate::Effort::Full, false));
                 let enc_peak = enc_peak + raw.len() as u64;
                 // The stream's analysis with the cap and without one.
                 let run = |cap: usize| {
@@ -2591,7 +2593,8 @@ mod tests {
         let trips = round_trip("HLIT 287", &file);
         let [trip] = &trips[..] else { panic!("one unit") };
         let raw = &file[trip.unit.offset as usize..(trip.unit.offset + trip.unit.len) as usize];
-        let enc = crate::encode(&trip.unit, raw).expect("the first block is coded");
+        let enc = crate::encode(&trip.unit, raw, crate::Effort::Full, false)
+            .expect("the first block is coded");
         let parts = heads(&unpack(&enc.blob), trip.unit.len);
         let deflate: Vec<u64> = parts.iter().filter(|p| p.0 == DEFLATE).map(|p| p.1[0]).collect();
         assert_eq!(deflate, [first as u64], "DEFLATE parts");
