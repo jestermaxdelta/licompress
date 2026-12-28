@@ -1,0 +1,767 @@
+{
+ "measured": "2026-12-28",
+ "build": {
+  "version": "0.1.0",
+  "purr_exe_sha256": "b280d02f6358ffbc587101936768181d134d618081d24dbfae1506e31138a83b",
+  "purr_exe_bytes": 2661888,
+  "compurr_exe_sha256": "b7b8e09c5aa732e29f63f82808023433692e272af7b849c48cabb7a1a8b7ed8e",
+  "compurr_exe_bytes": 3385856,
+  "zip_bytes": 3142082,
+  "zip_sha256": "cecdbfcc322730fd7657cfab16f359ff97c1fb43e5787dd54425c7334be1846e"
+ },
+ "machine": {
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+  "cores": 6,
+  "threads": 12,
+  "ram_bytes": 17179869184,
+  "os": "Windows 11 Home 10.0.26200",
+  "disk": "NVMe SSD"
+ },
+ "tools": {
+  "7zip": "26.06",
+  "wintar": "bsdtar 3.8.4"
+ },
+ "corpora": {
+  "silesia": {
+   "title": "Silesia",
+   "recipe": "silesia.zip unpacked: 12 files",
+   "files": 12,
+   "bytes": 211938580,
+   "packed": {
+    "balanced": 44971279,
+    "light": 66490347,
+    "zip": 68198831,
+    "7z": 49597379,
+    "7z-ultra": 48688208
+   },
+   "peak_commit_bytes": {
+    "balanced": 208228352,
+    "light": 25579520,
+    "zip": 3170304,
+    "7z": 1224843264,
+    "7z-ultra": 2296983552
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 11,
+     "bytes_in": 205786388,
+     "bytes_out": 42881642
+    },
+    {
+     "route": "exec",
+     "files": 1,
+     "bytes_in": 6152192,
+     "bytes_out": 2087669
+    }
+   ]
+  },
+  "canterbury": {
+   "title": "Canterbury",
+   "recipe": "the 11 files of cantrbry.zip (Cloudflare refuses scripts at times; then the same files from the GitHub mirror pfalcon/canterbury-corpus at commit c380ef9)",
+   "files": 11,
+   "bytes": 2810784,
+   "packed": {
+    "balanced": 428234,
+    "light": 632145,
+    "zip": 737161,
+    "7z": 485815,
+    "7z-ultra": 483679
+   },
+   "peak_commit_bytes": {
+    "balanced": 47263744,
+    "light": 12988416,
+    "zip": 3231744,
+    "7z": 45805568,
+    "7z-ultra": 45797376
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 11,
+     "bytes_in": 2810784,
+     "bytes_out": 427550
+    }
+   ]
+  },
+  "enwik8": {
+   "title": "enwik8",
+   "recipe": "enwik8.zip unpacked: 1 file of 100,000,000 bytes",
+   "files": 1,
+   "bytes": 100000000,
+   "packed": {
+    "balanced": 23347601,
+    "light": 35580120,
+    "zip": 36544366,
+    "7z": 25399289,
+    "7z-ultra": 24799507
+   },
+   "peak_commit_bytes": {
+    "balanced": 145059840,
+    "light": 15896576,
+    "zip": 3207168,
+    "7z": 397291520,
+    "7z-ultra": 1096962048
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 1,
+     "bytes_in": 100000000,
+     "bytes_out": 23346771
+    }
+   ]
+  },
+  "exe-dll": {
+   "title": "EXE and DLL",
+   "recipe": "the .exe, .dll and .pyd files of Node.js 26.14.0 win-x64 and Python 3.12.10 embeddable amd64",
+   "files": 32,
+   "bytes": 117845808,
+   "packed": {
+    "balanced": 31066689,
+    "light": 43834430,
+    "zip": 45793416,
+    "7z": 30238623,
+    "7z-ultra": 28393625
+   },
+   "peak_commit_bytes": {
+    "balanced": 207704064,
+    "light": 21823488,
+    "zip": 3170304,
+    "7z": 399437824,
+    "7z-ultra": 1296838656
+   },
+   "routes": [
+    {
+     "route": "exec",
+     "files": 32,
+     "bytes_in": 117845808,
+     "bytes_out": 31064341
+    }
+   ]
+  },
+  "office": {
+   "title": "Office",
+   "recipe": "NapierOne DOCX-tiny and XLSX-tiny: 100 DOCX and 100 XLSX from gov.uk",
+   "files": 200,
+   "bytes": 76867590,
+   "packed": {
+    "balanced": 49211281,
+    "light": 73001862,
+    "zip": 71494410,
+    "7z": 64922509,
+    "7z-ultra": 64801117
+   },
+   "peak_commit_bytes": {
+    "balanced": 171094016,
+    "light": 15724544,
+    "zip": 3186688,
+    "7z": 397393920,
+    "7z-ultra": 876892160
+   },
+   "routes": [
+    {
+     "route": "deflate",
+     "files": 200,
+     "bytes_in": 76867590,
+     "bytes_out": 49195650
+    }
+   ]
+  },
+  "gzip": {
+   "title": "gzip",
+   "recipe": "each Silesia file gzipped by Python's gzip module at level 6 with mtime 0",
+   "files": 12,
+   "bytes": 68220631,
+   "packed": {
+    "balanced": 58201987,
+    "light": 68222883,
+    "zip": 67989689,
+    "7z": 67951261,
+    "7z-ultra": 67951188
+   },
+   "peak_commit_bytes": {
+    "balanced": 170991616,
+    "light": 13856768,
+    "zip": 3186688,
+    "7z": 397303808,
+    "7z-ultra": 794488832
+   },
+   "routes": [
+    {
+     "route": "stored",
+     "files": 1,
+     "bytes_in": 19089136,
+     "bytes_out": 19089136
+    },
+    {
+     "route": "deflate",
+     "files": 11,
+     "bytes_in": 49131495,
+     "bytes_out": 39110736
+    }
+   ]
+  },
+  "web-png": {
+   "title": "Web PNG",
+   "recipe": "NapierOne PNG-FROM-WEB-tiny: 100 web PNGs",
+   "files": 100,
+   "bytes": 38094168,
+   "packed": {
+    "balanced": 34080288,
+    "light": 38018315,
+    "zip": 37892834,
+    "7z": 37747900,
+    "7z-ultra": 37747851
+   },
+   "peak_commit_bytes": {
+    "balanced": 125894656,
+    "light": 17350656,
+    "zip": 3194880,
+    "7z": 397352960,
+    "7z-ultra": 440561664
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 11,
+     "bytes_in": 1666857,
+     "bytes_out": 1532839
+    },
+    {
+     "route": "stored",
+     "files": 15,
+     "bytes_in": 12896089,
+     "bytes_out": 12896089
+    },
+    {
+     "route": "deflate",
+     "files": 74,
+     "bytes_in": 23531222,
+     "bytes_out": 19647037
+    }
+   ]
+  },
+  "pdf": {
+   "title": "PDF",
+   "recipe": "NapierOne PDF-tiny: 100 PDFs from gov.uk (the set's own description, PDF.pdf, left out)",
+   "files": 100,
+   "bytes": 107717044,
+   "packed": {
+    "balanced": 71214310,
+    "light": 81773324,
+    "zip": 89129070,
+    "7z": 77873206,
+    "7z-ultra": 77585743
+   },
+   "peak_commit_bytes": {
+    "balanced": 119599104,
+    "light": 17170432,
+    "zip": 3194880,
+    "7z": 397336576,
+    "7z-ultra": 1170468864
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 2,
+     "bytes_in": 95636,
+     "bytes_out": 79473
+    },
+    {
+     "route": "deflate",
+     "files": 98,
+     "bytes_in": 107621408,
+     "bytes_out": 71129410
+    }
+   ]
+  },
+  "bmp": {
+   "title": "BMP",
+   "recipe": "NapierOne BMP-FROM-WEB-tiny: 100 BMPs",
+   "files": 100,
+   "bytes": 36018348,
+   "packed": {
+    "balanced": 8401907,
+    "light": 15469418,
+    "zip": 14531767,
+    "7z": 11937673,
+    "7z-ultra": 11905126
+   },
+   "peak_commit_bytes": {
+    "balanced": 98897920,
+    "light": 17133568,
+    "zip": 3182592,
+    "7z": 397352960,
+    "7z-ultra": 420769792
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 44,
+     "bytes_in": 13262408,
+     "bytes_out": 1651415
+    },
+    {
+     "route": "pixels",
+     "files": 56,
+     "bytes_in": 22755940,
+     "bytes_out": 6745099
+    }
+   ]
+  },
+  "web-jpeg": {
+   "title": "Web JPEGs",
+   "recipe": "NapierOne JPG-from-web-tiny: 100 web JPEGs; the JPEG set of a run whenever the CC0 camera set is not built",
+   "files": 100,
+   "bytes": 8114071,
+   "packed": {
+    "balanced": 6147108,
+    "light": 7504260,
+    "zip": 7569177,
+    "7z": 7341188,
+    "7z-ultra": 7340486
+   },
+   "peak_commit_bytes": {
+    "balanced": 115609600,
+    "light": 16265216,
+    "zip": 3067904,
+    "7z": 104706048,
+    "7z-ultra": 104714240
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 1,
+     "bytes_in": 302,
+     "bytes_out": 130
+    },
+    {
+     "route": "jpeg",
+     "files": 99,
+     "bytes_in": 8113769,
+     "bytes_out": 6143284
+    }
+   ]
+  },
+  "screenshots": {
+   "title": "Screenshots",
+   "recipe": "60 UI screenshots rendered off screen with Windows GDI (text, code, table and form views) at 1920x1080 and 2560x1440; half written by zlib level 6, half re-encoded by ffmpeg with mixed prediction; 60 PNGs; re-encoder ffmpeg version 8.1.2-full_build-www.gyan.dev",
+   "files": 60,
+   "bytes": 6066384,
+   "packed": {
+    "balanced": 4359256,
+    "light": 5104310,
+    "zip": 5053991,
+    "7z": 4999099,
+    "7z-ultra": 4996336
+   },
+   "peak_commit_bytes": {
+    "balanced": 146481152,
+    "light": 15900672,
+    "zip": 2940928,
+    "7z": 85192704,
+    "7z-ultra": 85188608
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 30,
+     "bytes_in": 2778821,
+     "bytes_out": 2430154
+    },
+    {
+     "route": "deflate",
+     "files": 30,
+     "bytes_in": 3287563,
+     "bytes_out": 1926575
+    }
+   ]
+  },
+  "office-images": {
+   "title": "Office, image-heavy",
+   "recipe": "every DOCX and PPTX of NapierOne DOCX-tiny and PPTX-tiny whose pictures (word/media, ppt/media) are at least half of the unpacked bytes; Compurr does not recompress pictures inside Office files",
+   "files": 82,
+   "bytes": 331554984,
+   "packed": {
+    "balanced": 282960041,
+    "light": 300154782,
+    "7z": 286631350,
+    "7z-ultra": 285725077,
+    "zip": 300562866
+   },
+   "peak_commit_bytes": {
+    "balanced": 213536768,
+    "light": 40316928,
+    "7z": 1836044288,
+    "7z-ultra": 5931950080,
+    "zip": 3215360
+   },
+   "routes": [
+    {
+     "route": "deflate",
+     "files": 82,
+     "bytes_in": 331554984,
+     "bytes_out": 282942291
+    }
+   ]
+  },
+  "wav": {
+   "title": "WAV",
+   "recipe": "Open Goldberg Variations (CC0) tracks 02, 05 and 11 decoded by ffmpeg to 16-bit 44.1 kHz WAV, and track 05 also at its native 24-bit; decoded by ffmpeg version 8.1.2-full_build-www.gyan.dev",
+   "files": 4,
+   "bytes": 90616808,
+   "packed": {
+    "balanced": 35295125,
+    "light": 84439471,
+    "zip": 84358894,
+    "7z": 66606414,
+    "7z-ultra": 66602023
+   },
+   "peak_commit_bytes": {
+    "balanced": 191025152,
+    "light": 17088512,
+    "zip": 3207168,
+    "7z": 399437824,
+    "7z-ultra": 1009819648
+   },
+   "routes": [
+    {
+     "route": "pcm",
+     "files": 4,
+     "bytes_in": 90616808,
+     "bytes_out": 35293751
+    }
+   ]
+  },
+  "downloads-mix": {
+   "title": "Downloads mix",
+   "recipe": "our own recipe: installers and archives still packed (7-Zip installer, Node.js and Python zips, zstd and xz zips), 20 PDF, 15 DOCX, 15 XLSX, 5 PPTX, 30 photos (when the photos corpus is built), 20 screenshots, 20 web JPEGs, 20 web PNGs, both Sintel trailers, 2 FLAC, 1 WAV, 10 CSV, 10 TXT, 10 HTML, the first files by name of each set; built without the 30 photos: the photos corpus was not available",
+   "files": 155,
+   "bytes": 218624181,
+   "packed": {
+    "balanced": 180015004,
+    "light": 206265601,
+    "zip": 207709012,
+    "7z": 196145757,
+    "7z-ultra": 196047503
+   },
+   "peak_commit_bytes": {
+    "balanced": 217264128,
+    "light": 26193920,
+    "zip": 3219456,
+    "7z": 1224904704,
+    "7z-ultra": 2390786048
+   },
+   "routes": [
+    {
+     "route": "generic",
+     "files": 48,
+     "bytes_in": 2714216,
+     "bytes_out": 1679917
+    },
+    {
+     "route": "stored",
+     "files": 4,
+     "bytes_in": 72985580,
+     "bytes_out": 72985580
+    },
+    {
+     "route": "exec",
+     "files": 1,
+     "bytes_in": 1659704,
+     "bytes_out": 1588890
+    },
+    {
+     "route": "jpeg",
+     "files": 20,
+     "bytes_in": 1111331,
+     "bytes_out": 804079
+    },
+    {
+     "route": "deflate",
+     "files": 81,
+     "bytes_in": 119784986,
+     "bytes_out": 96095422
+    },
+    {
+     "route": "pcm",
+     "files": 1,
+     "bytes_in": 20368364,
+     "bytes_out": 6849219
+    }
+   ]
+  }
+ },
+ "sample": {
+  "files": 14,
+  "bytes": 16617933,
+  "packed": {
+   "balanced": 11087977,
+   "light": 15158535,
+   "zip": 15215687
+  },
+  "contents": [
+   {
+    "name": "_ssl.dll",
+    "bytes": 179432,
+    "route": "exec"
+   },
+   {
+    "name": "alice29.txt",
+    "bytes": 152089,
+    "route": "generic"
+   },
+   {
+    "name": "figures.xlsx",
+    "bytes": 20801,
+    "route": "deflate"
+   },
+   {
+    "name": "leaflet.pdf",
+    "bytes": 1461493,
+    "route": "deflate"
+   },
+   {
+    "name": "logo.png",
+    "bytes": 2233,
+    "route": "deflate"
+   },
+   {
+    "name": "photo.jpg",
+    "bytes": 5111804,
+    "route": "jpeg"
+   },
+   {
+    "name": "piano.wav",
+    "bytes": 3528044,
+    "route": "pcm"
+   },
+   {
+    "name": "report (copy).docx",
+    "bytes": 96846,
+    "route": "deflate"
+   },
+   {
+    "name": "report.docx",
+    "bytes": 96846,
+    "route": "dup"
+   },
+   {
+    "name": "scan.bmp",
+    "bytes": 807554,
+    "route": "generic"
+   },
+   {
+    "name": "screenshot.png",
+    "bytes": 80077,
+    "route": "generic"
+   },
+   {
+    "name": "table.csv",
+    "bytes": 20332,
+    "route": "generic"
+   },
+   {
+    "name": "trailer.mp4",
+    "bytes": 4372373,
+    "route": "stored"
+   },
+   {
+    "name": "xml.gz",
+    "bytes": 688009,
+    "route": "deflate"
+   }
+  ]
+ },
+ "speed": {
+  "silesia": {
+   "balanced": {
+    "bytes": 44971279,
+    "compress": {
+     "wall_s": 25.7602,
+     "cpu_s": 71.1719,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 207454208
+    },
+    "extract": {
+     "wall_s": 6.0625,
+     "cpu_s": 10.5312,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 145170432
+    }
+   },
+   "light": {
+    "bytes": 66490347,
+    "compress": {
+     "wall_s": 0.7618,
+     "cpu_s": 2.0625,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 26619904
+    },
+    "extract": {
+     "wall_s": 0.2231,
+     "cpu_s": 0.5312,
+     "reps": 1,
+     "quiet": true,
+     "spread": 0.0,
+     "peak_commit_bytes": 25960448
+    }
+   },
+   "7z": {
+    "bytes": 49597379,
+    "compress": {
+     "wall_s": 22.5525,
+     "cpu_s": 63.7188,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 1224839168
+    },
+    "extract": {
+     "wall_s": 1.1151,
+     "cpu_s": 1.7656,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 266162176
+    }
+   },
+   "7z-ultra": {
+    "bytes": 48688208,
+    "compress": {
+     "wall_s": 47.3236,
+     "cpu_s": 75.1094,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 2297020416
+    },
+    "extract": {
+     "wall_s": 1.6343,
+     "cpu_s": 1.5938,
+     "reps": 1,
+     "quiet": true,
+     "spread": 0.0,
+     "peak_commit_bytes": 264544256
+    }
+   },
+   "zip": {
+    "bytes": 68198831,
+    "compress": {
+     "wall_s": 7.6381,
+     "cpu_s": 7.5938,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 3186688
+    },
+    "extract": {
+     "wall_s": 0.4111,
+     "cpu_s": 0.4062,
+     "reps": 1,
+     "quiet": true,
+     "spread": 0.0,
+     "peak_commit_bytes": 2682880
+    }
+   }
+  },
+  "office": {
+   "balanced": {
+    "bytes": 49211282,
+    "compress": {
+     "wall_s": 58.5221,
+     "cpu_s": 85.5156,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 162668544
+    },
+    "extract": {
+     "wall_s": 7.6582,
+     "cpu_s": 9.0156,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 98230272
+    }
+   },
+   "light": {
+    "bytes": 73001862,
+    "compress": {
+     "wall_s": 0.3676,
+     "cpu_s": 0.5938,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 17362944
+    },
+    "extract": {
+     "wall_s": 0.248,
+     "cpu_s": 0.2969,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 12140544
+    }
+   },
+   "7z": {
+    "bytes": 64922509,
+    "compress": {
+     "wall_s": 7.8045,
+     "cpu_s": 15.2344,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 397410304
+    },
+    "extract": {
+     "wall_s": 1.4079,
+     "cpu_s": 1.3906,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 145788928
+    }
+   },
+   "7z-ultra": {
+    "bytes": 64801117,
+    "compress": {
+     "wall_s": 6.8553,
+     "cpu_s": 12.9062,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 876916736
+    },
+    "extract": {
+     "wall_s": 1.3821,
+     "cpu_s": 1.4062,
+     "reps": 1,
+     "quiet": false,
+     "spread": 0.0,
+     "peak_commit_bytes": 145784832
+    }
+   }
+  }
+ },
+ "tray": {
+  "sample_s": 30.7,
+  "private_bytes": 2285568,
+  "working_set_bytes": 15007744,
+  "cpu_seconds": 0.0,
+  "redraws_during_sample": 0,
+  "timer_arms_during_sample": 0,
+  "io_write_bytes": 0,
+  "network_imports": [],
+  "threads": 5,
+  "attempts": 1
+ },
+ "startup": {}
+}
