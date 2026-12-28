@@ -1,3 +1,4 @@
+// Modified for Compurr. See NOTICE for the encoder changes.
 use alloc::{vec, vec::Vec};
 
 use super::{LzEncoder, MatchFind, Matches, extend_match, hash234::Hash234};
@@ -20,6 +21,30 @@ fn sh_left(i: i32) -> i32 {
 }
 
 impl Bt4 {
+    // Warm the dictionary and root node four positions ahead. Matches closer
+    // than that may change the root before we use it. No hints enter the tree.
+    #[cfg(all(feature = "optimization", target_arch = "x86_64"))]
+    #[inline(always)]
+    fn prefetch(&self, encoder: &super::LzEncoderData) {
+        if let Some(bytes) = encoder.read_buffer().get(4..8) {
+            use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+            let (p3, p4) = self.hash.lookahead(bytes);
+            for pos in [p3, p4] {
+                let delta = self.lz_pos - pos;
+                if let Some(b) = encoder.buf.get((encoder.read_pos - delta) as usize) {
+                    // SAFETY: b points to a byte in the lookbehind window.
+                    unsafe { _mm_prefetch::<_MM_HINT_T0>((b as *const u8).cast()) };
+                }
+            }
+            let d = self.lz_pos - p4;
+            let i = self.cyclic_pos - d + self.cyclic_size * i32::from(d > self.cyclic_pos);
+            if let Some(node) = self.tree.get(sh_left(i) as usize) {
+                // SAFETY: node is in the tree.
+                unsafe { _mm_prefetch::<_MM_HINT_T0>((node as *const i32).cast()) };
+            }
+        }
+    }
+
     pub(crate) fn reset(&mut self) {
         // Every stored position falls out of the dictionary.
         if self.lz_pos < MAX_POS - self.cyclic_size {
@@ -98,25 +123,17 @@ impl Bt4 {
             let pair_selector = self.cyclic_size * ((delta > self.cyclic_pos) as i32);
             let pair = sh_left(self.cyclic_pos - delta + pair_selector);
 
-            let mut len = len0.min(len1);
-
-            if encoder.get_byte_by_pos(encoder.read_pos + len - delta)
-                == encoder.get_byte_by_pos(encoder.read_pos + len)
-            {
-                // No need to look for longer matches than niceLenLimit
-                // because we only are updating the tree, not returning
-                // matches found to the caller.
-                loop {
-                    len += 1;
-                    if len == nice_len_limit {
-                        self.tree[ptr1 as usize] = self.tree[pair as usize];
-                        self.tree[ptr0 as usize] = self.tree[pair as usize + 1];
-                        return;
-                    }
-                    if encoder.get_byte(len as _, delta as _) != encoder.get_byte(len as _, 0) {
-                        break;
-                    }
-                }
+            let len = extend_match(
+                &encoder.buf,
+                encoder.read_pos,
+                len0.min(len1),
+                delta,
+                nice_len_limit,
+            );
+            if len == nice_len_limit {
+                self.tree[ptr1 as usize] = self.tree[pair as usize];
+                self.tree[ptr0 as usize] = self.tree[pair as usize + 1];
+                return;
             }
 
             if encoder.get_byte(len as _, delta) < encoder.get_byte(len as _, 0) {
@@ -152,6 +169,8 @@ impl MatchFind for Bt4 {
             }
         }
 
+        #[cfg(all(feature = "optimization", target_arch = "x86_64"))]
+        self.prefetch(encoder);
         self.hash.calc_hashes(encoder.read_buffer());
         let mut delta2 = self.lz_pos - self.hash.get_hash2_pos();
         let delta3 = self.lz_pos - self.hash.get_hash3_pos();
@@ -293,6 +312,8 @@ impl MatchFind for Bt4 {
                 nice_len_limit = avail;
             }
 
+            #[cfg(all(feature = "optimization", target_arch = "x86_64"))]
+            self.prefetch(encoder);
             self.hash.calc_hashes(encoder.read_buffer());
             let current_match = self.hash.get_hash4_pos();
             self.hash.update_tables(self.lz_pos);

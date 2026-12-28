@@ -8,3 +8,17 @@ Published crate SHA-256
 This copy includes the library sources, README, license and upstream revision.
 Compurr uses the published manifest without the redundant homepage, examples,
 tests, benchmark or development dependencies.
+
+Encoder changes by the Compurr contributors on 2026-12-28
+
+- src/lz/hash234.rs and src/lz/bt4.rs prefetch upcoming hash slots, dictionary
+  bytes and tree roots on x86-64 with the optimization feature. Skipping
+  positions in BT4 uses the existing word-at-a-time comparison.
+- src/lz/lz_encoder.rs rejects lookahead matches shorter than two bytes.
+- src/enc/encoder.rs uses integer logarithms for distance slots, fixed-width
+  literal price loops and direct access to the current length prices.
+- src/enc/encoder_normal.rs stores links to its 4096 entries as u16, checks
+  the first two bytes of repeated matches early and shares distance prices
+  across lengths in the same state.
+
+The decoder and the stream format are unchanged.

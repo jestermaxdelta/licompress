@@ -1,3 +1,4 @@
+// Modified for Compurr. See NOTICE for the encoder changes.
 use alloc::{vec, vec::Vec};
 
 use super::LzEncoder;
@@ -67,20 +68,38 @@ impl Hash234 {
     }
 
     #[inline(always)]
-    fn hash_byte(byte: u8) -> u32 {
-        // Original CRC lookup replaced with a golden ratio constant as used for example TEA.
-        // Is ever so slightly faster and also compresses constantly a little bit better.
-        (byte as u32).wrapping_mul(0x9E3779B9)
+    fn hashes(buf: &[u8]) -> (u32, u32, u32) {
+        let h2 = CRC_TABLE[buf[0] as usize] ^ u32::from(buf[1]);
+        let h3 = h2 ^ (u32::from(buf[2]) << 8);
+        let h4 = h3 ^ (CRC_TABLE[buf[3] as usize] << 5);
+        (h2 & HASH2_MASK, h3 & HASH3_MASK, h4)
     }
 
     #[inline(always)]
     pub(crate) fn calc_hashes(&mut self, buf: &[u8]) {
-        let tmp = CRC_TABLE[buf[0] as usize] ^ (buf[1] as u32);
-        self.hash2_value = (tmp & HASH2_MASK) as i32;
-        let tmp = tmp ^ ((buf[2] as u32) << 8);
-        self.hash3_value = (tmp & HASH3_MASK) as i32;
-        let tmp = tmp ^ (CRC_TABLE[buf[3] as usize] << 5);
-        self.hash4_value = (tmp & self.hash4_mask) as i32;
+        // Bring in a future bucket early. Only the current position updates the tables.
+        #[cfg(all(feature = "optimization", target_arch = "x86_64"))]
+        if let Some(a) = buf.get(16..20) {
+            use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+            let slot = (Self::hashes(a).2 & self.hash4_mask) as usize;
+            let bucket = &self.hash4_table[slot];
+            // SAFETY: bucket points into the live hash table.
+            unsafe { _mm_prefetch::<_MM_HINT_T0>((bucket as *const i32).cast()) };
+        }
+        let (h2, h3, h4) = Self::hashes(buf);
+        self.hash2_value = h2 as i32;
+        self.hash3_value = h3 as i32;
+        self.hash4_value = (h4 & self.hash4_mask) as i32;
+    }
+
+    #[cfg(all(feature = "optimization", target_arch = "x86_64"))]
+    #[inline(always)]
+    pub(crate) fn lookahead(&self, bytes: &[u8]) -> (i32, i32) {
+        let (_, h3, h4) = Self::hashes(bytes);
+        (
+            self.hash3_table[h3 as usize],
+            self.hash4_table[(h4 & self.hash4_mask) as usize],
+        )
     }
 
     pub(crate) fn get_hash2_pos(&self) -> i32 {

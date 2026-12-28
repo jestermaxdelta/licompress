@@ -1,3 +1,4 @@
+// Modified for Compurr. See NOTICE for the encoder changes.
 use alloc::{vec, vec::Vec};
 
 use super::{
@@ -81,33 +82,7 @@ impl LzmaEncoder {
         if dist <= DIST_MODEL_START as u32 {
             return dist;
         }
-        let mut n = dist;
-        let mut i = 31;
-
-        if (n & 0xFFFF0000) == 0 {
-            n <<= 16;
-            i = 15;
-        }
-
-        if (n & 0xFF000000) == 0 {
-            n <<= 8;
-            i -= 8;
-        }
-
-        if (n & 0xF0000000) == 0 {
-            n <<= 4;
-            i -= 4;
-        }
-
-        if (n & 0xC0000000) == 0 {
-            n <<= 2;
-            i -= 2;
-        }
-
-        if (n & 0x80000000) == 0 {
-            i -= 1;
-        }
-
+        let i = dist.ilog2();
         (i << 1) + ((dist >> (i - 1)) & 1)
     }
 
@@ -788,46 +763,30 @@ impl LiteralSubEncoder {
     }
 
     fn get_normal_price(&self, symbol: u32) -> u32 {
-        let mut price: u32 = 0;
-        let mut subencoder_index;
-        let mut bit;
-        let mut symbol = symbol | 0x100;
-        loop {
-            subencoder_index = symbol >> 8;
-            bit = (symbol >> 7) & 1;
-            price += RangeEncoder::get_bit_price(
-                self.coder.probs[subencoder_index as usize] as _,
-                bit as _,
-            );
-            symbol <<= 1;
-            if symbol >= (0x100 << 8) {
-                break;
-            }
+        let mut price = 0;
+        let code = 0x100 | symbol;
+        for shift in (0..8).rev() {
+            let bit = (code >> shift) & 1;
+            let p = self.coder.probs[(code >> (shift + 1)) as usize];
+            price += RangeEncoder::get_bit_price(u32::from(p), bit as i32);
         }
         price
     }
 
-    fn get_matched_price(&self, symbol: u32, mut match_byte: u32) -> u32 {
+    fn get_matched_price(&self, symbol: u32, match_byte: u32) -> u32 {
         let mut price = 0;
-        let mut offset = 0x100;
-        let mut subencoder_index;
-        let mut match_bit;
-        let mut bit;
-        let mut symbol = symbol | 0x100;
-        loop {
-            match_byte <<= 1;
-            match_bit = match_byte & offset;
-            subencoder_index = offset + match_bit + (symbol >> 8);
-            bit = (symbol >> 7) & 1;
-            price += RangeEncoder::get_bit_price(
-                self.coder.probs[subencoder_index as usize] as _,
-                bit as _,
-            );
-            symbol <<= 1;
-            offset &= !(match_byte ^ symbol);
-            if symbol >= (0x100 << 8) {
-                break;
-            }
+        let code = 0x100 | symbol;
+        for shift in (0..8).rev() {
+            let bit = (code >> shift) & 1;
+            let prefix = code >> (shift + 1);
+            // The matched context applies while all higher bits agree.
+            let offset = if (symbol ^ match_byte) >> (shift + 1) == 0 {
+                0x100 + (((match_byte >> shift) & 1) << 8)
+            } else {
+                0
+            };
+            let p = self.coder.probs[(prefix + offset) as usize];
+            price += RangeEncoder::get_bit_price(u32::from(p), bit as i32);
         }
         price
     }
@@ -880,6 +839,10 @@ impl LengthEncoder {
         }
         self.counters[pos_state as usize] = self.counters[pos_state as usize].wrapping_sub(1);
         Ok(())
+    }
+
+    pub(crate) fn prices(&self, pos_state: usize) -> &[u32] {
+        &self.prices[pos_state]
     }
 
     pub(crate) fn get_price(&self, len: usize, pos_state: usize) -> u32 {

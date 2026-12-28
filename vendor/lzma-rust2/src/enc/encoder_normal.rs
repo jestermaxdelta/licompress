@@ -1,3 +1,4 @@
+// Modified for Compurr. See NOTICE for the encoder changes.
 use alloc::{vec, vec::Vec};
 
 use super::{
@@ -14,6 +15,7 @@ pub(crate) struct NormalEncoderMode {
 }
 
 impl NormalEncoderMode {
+    // Each link in Optimum indexes this bounded array.
     const OPTS: u32 = 4096;
 
     pub(crate) const EXTRA_SIZE_BEFORE: u32 = Self::OPTS;
@@ -31,6 +33,7 @@ impl NormalEncoderMode {
     }
 
     pub(crate) fn new() -> Self {
+        const { assert!(NormalEncoderMode::OPTS <= u16::MAX as u32) };
         Self {
             opts: vec![Optimum::default(); Self::OPTS as usize],
             opt_cur: 0,
@@ -41,27 +44,27 @@ impl NormalEncoderMode {
     fn convert_opts(&mut self, encoder: &mut LzmaEncoder) -> usize {
         self.opt_end = self.opt_cur;
 
-        let mut opt_prev = self.opts[self.opt_cur].opt_prev;
+        let mut opt_prev = self.opts[self.opt_cur].opt_prev as usize;
 
         loop {
             let opt_index = self.opt_cur;
 
             if self.opts[opt_index].prev1_is_literal {
-                self.opts[opt_prev].opt_prev = self.opt_cur;
+                self.opts[opt_prev].opt_prev = self.opt_cur as u16;
                 self.opts[opt_prev].back_prev = -1;
                 self.opt_cur = opt_prev;
                 opt_prev -= 1;
 
                 if self.opts[opt_index].has_prev2 {
-                    self.opts[opt_prev].opt_prev = opt_prev + 1;
+                    self.opts[opt_prev].opt_prev = (opt_prev + 1) as u16;
                     self.opts[opt_prev].back_prev = self.opts[opt_index].back_prev2;
                     self.opt_cur = opt_prev;
-                    opt_prev = self.opts[opt_index].opt_prev2;
+                    opt_prev = self.opts[opt_index].opt_prev2 as usize;
                 }
             }
 
-            let temp = self.opts[opt_prev].opt_prev;
-            self.opts[opt_prev].opt_prev = self.opt_cur;
+            let temp = self.opts[opt_prev].opt_prev as usize;
+            self.opts[opt_prev].opt_prev = self.opt_cur as u16;
             self.opt_cur = opt_prev;
             opt_prev = temp;
             if self.opt_cur == 0 {
@@ -69,20 +72,21 @@ impl NormalEncoderMode {
             }
         }
 
-        self.opt_cur = self.opts[0].opt_prev;
+        self.opt_cur = self.opts[0].opt_prev as usize;
         encoder.data.back = self.opts[self.opt_cur].back_prev;
         self.opt_cur
     }
 
+    #[inline(always)]
     fn update_opt_state_and_reps(&mut self) {
-        let mut opt_prev = self.opts[self.opt_cur].opt_prev;
+        let mut opt_prev = self.opts[self.opt_cur].opt_prev as usize;
         debug_assert!(opt_prev < self.opt_cur);
 
         if self.opts[self.opt_cur].prev1_is_literal {
             opt_prev -= 1;
 
             if self.opts[self.opt_cur].has_prev2 {
-                let state = self.opts[self.opts[self.opt_cur].opt_prev2].state;
+                let state = self.opts[self.opts[self.opt_cur].opt_prev2 as usize].state;
                 self.opts[self.opt_cur].state.set(state);
                 if self.opts[self.opt_cur].back_prev2 < REPS as i32 {
                     self.opts[self.opt_cur].state.update_long_rep();
@@ -116,7 +120,7 @@ impl NormalEncoderMode {
         } else {
             let back;
             if self.opts[self.opt_cur].prev1_is_literal && self.opts[self.opt_cur].has_prev2 {
-                opt_prev = self.opts[self.opt_cur].opt_prev2;
+                opt_prev = self.opts[self.opt_cur].opt_prev2 as usize;
                 back = self.opts[self.opt_cur].back_prev2;
                 self.opts[self.opt_cur].state.update_long_rep();
             } else {
@@ -145,6 +149,7 @@ impl NormalEncoderMode {
         }
     }
 
+    #[inline(always)]
     fn calc1_byte_prices(
         &mut self,
         encoder: &mut LzmaEncoder,
@@ -177,7 +182,7 @@ impl NormalEncoderMode {
         let mut next_state = State::new();
         // Try a short rep.
         if match_byte == cur_byte
-            && (self.opts[self.opt_cur + 1].opt_prev == self.opt_cur
+            && (self.opts[self.opt_cur + 1].opt_prev as usize == self.opt_cur
                 || self.opts[self.opt_cur + 1].back_prev != 0)
         {
             let short_rep_price = encoder.get_short_rep_price(
@@ -218,6 +223,7 @@ impl NormalEncoderMode {
         }
     }
 
+    #[inline(always)]
     fn calc_long_rep_prices(
         &mut self,
         encoder: &mut LzmaEncoder,
@@ -252,12 +258,12 @@ impl NormalEncoderMode {
                 pos_state,
             );
 
-            // i=len;i>=MATCH_LEN_MIN;--i
-            for i in (MATCH_LEN_MIN..=len).rev() {
-                let price =
-                    long_rep_price + encoder.rep_len_encoder.get_price(i, pos_state as usize);
-                if price < self.opts[self.opt_cur + i].price {
-                    self.opts[self.opt_cur + i].set1(price, self.opt_cur, rep as i32);
+            let opts = &mut self.opts[self.opt_cur + MATCH_LEN_MIN..=self.opt_cur + len];
+            let prices = &encoder.rep_len_encoder.prices(pos_state as usize)[..opts.len()];
+            for (opt, p) in opts.iter_mut().zip(prices) {
+                let price = long_rep_price + p;
+                if price < opt.price {
+                    opt.set1(price, self.opt_cur, rep as i32);
                 }
             }
 
@@ -317,6 +323,7 @@ impl NormalEncoderMode {
         start_len
     }
 
+    #[inline(always)]
     fn calc_normal_match_prices(
         &mut self,
         encoder: &mut LzmaEncoder,
@@ -360,20 +367,36 @@ impl NormalEncoderMode {
         loop {
             let dist = encoder.lz.matches().dist[_match];
 
-            // Calculate the price of a match of len bytes from the nearest
-            // possible distance.
-            let match_and_len_price =
-                encoder.get_match_and_len_price(normal_match_price, dist as _, len, pos_state);
-            if match_and_len_price < self.opts[self.opt_cur + len as usize].price {
-                self.opts[self.opt_cur + len as usize].set1(
-                    match_and_len_price,
-                    self.opt_cur,
-                    dist + REPS as i32,
-                );
-            }
-            if len != encoder.lz.matches().len[_match] {
+            let last = encoder.lz.matches().len[_match];
+            let mut match_and_len_price;
+            loop {
+                match_and_len_price =
+                    encoder.get_match_and_len_price(normal_match_price, dist as _, len, pos_state);
+                let opt = &mut self.opts[self.opt_cur + len as usize];
+                if match_and_len_price < opt.price {
+                    opt.set1(match_and_len_price, self.opt_cur, dist + REPS as i32);
+                }
+                if len == last {
+                    break;
+                }
+
+                // After the final distance state only the length price changes.
+                if len as usize >= MATCH_LEN_MIN + crate::DIST_STATES - 1 {
+                    let prices = encoder.match_len_encoder.prices(pos_state as usize);
+                    let common = match_and_len_price - prices[len as usize - MATCH_LEN_MIN];
+                    let start = len as usize + 1;
+                    let opts = &mut self.opts[self.opt_cur + start..=self.opt_cur + last as usize];
+                    let tail = &prices[start - MATCH_LEN_MIN..=last as usize - MATCH_LEN_MIN];
+                    for (opt, p) in opts.iter_mut().zip(tail) {
+                        match_and_len_price = common + p;
+                        if match_and_len_price < opt.price {
+                            opt.set1(match_and_len_price, self.opt_cur, dist + REPS as i32);
+                        }
+                    }
+                    len = last;
+                    break;
+                }
                 len += 1;
-                continue;
             }
 
             // Try match + literal + rep0. First get the length of the rep0.
@@ -430,7 +453,7 @@ impl LzmaEncoderTrait for NormalEncoderMode {
         debug_assert!(pos >= 0);
         if self.opt_cur < self.opt_end {
             let len = self.opts[self.opt_cur].opt_prev as i32 - self.opt_cur as i32;
-            self.opt_cur = self.opts[self.opt_cur].opt_prev;
+            self.opt_cur = self.opts[self.opt_cur].opt_prev as usize;
             encoder.data.back = self.opts[self.opt_cur].back_prev;
             debug_assert!(len >= 0);
             return len as u32;
@@ -456,7 +479,10 @@ impl LzmaEncoderTrait for NormalEncoderMode {
         let mut rep_best = 0;
         let mut rep_lens = [0; REPS];
         for rep in 0..REPS {
-            rep_lens[rep] = encoder.lz.get_match_len(encoder.coder.reps[rep], avail) as i32;
+            rep_lens[rep] = encoder
+                .lz
+                .get_match_len_fast_reject::<MATCH_LEN_MIN>(encoder.coder.reps[rep], avail)
+                as i32;
 
             if rep_lens[rep] < MATCH_LEN_MIN as i32 {
                 rep_lens[rep] = 0;
@@ -679,12 +705,12 @@ struct Optimum {
     reps: [i32; REPS],
 
     price: u32,
-    opt_prev: usize,
+    opt_prev: u16,
     back_prev: i32,
     prev1_is_literal: bool,
 
     has_prev2: bool,
-    opt_prev2: usize,
+    opt_prev2: u16,
     back_prev2: i32,
 }
 
@@ -697,14 +723,14 @@ impl Optimum {
 
     fn set1(&mut self, new_price: u32, opt_cur: usize, back: i32) {
         self.price = new_price;
-        self.opt_prev = opt_cur;
+        self.opt_prev = opt_cur as u16;
         self.back_prev = back;
         self.prev1_is_literal = false;
     }
 
     fn set2(&mut self, new_price: u32, opt_cur: usize, back: i32) {
         self.price = new_price;
-        self.opt_prev = opt_cur + 1;
+        self.opt_prev = (opt_cur + 1) as u16;
         self.back_prev = back;
         self.prev1_is_literal = true;
         self.has_prev2 = false;
@@ -712,11 +738,11 @@ impl Optimum {
 
     fn set3(&mut self, new_price: u32, opt_cur: usize, back2: i32, len2: usize, back: i32) {
         self.price = new_price;
-        self.opt_prev = opt_cur + len2 + 1;
+        self.opt_prev = (opt_cur + len2 + 1) as u16;
         self.back_prev = back;
         self.prev1_is_literal = true;
         self.has_prev2 = true;
-        self.opt_prev2 = opt_cur;
+        self.opt_prev2 = opt_cur as u16;
         self.back_prev2 = back2;
     }
 }

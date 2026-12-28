@@ -1,3 +1,4 @@
+// Modified for Compurr. See NOTICE for the encoder changes.
 use alloc::{vec, vec::Vec};
 use core::ops::Deref;
 
@@ -394,10 +395,16 @@ impl LzEncoderData {
 
     #[inline(always)]
     pub(crate) fn get_match_len2(&self, forward: i32, dist: i32, len_limit: i32) -> u32 {
-        if len_limit <= 0 {
+        // The parser only uses this length for a long repetition (two or more bytes).
+        if len_limit < 2 {
             return 0;
         }
-        extend_match(&self.buf, self.read_pos + forward, 0, dist + 1, len_limit) as u32
+        let i = (self.read_pos + forward) as usize;
+        let j = i - (dist + 1) as usize;
+        if self.buf[i..i + 2] != self.buf[j..j + 2] {
+            return 0;
+        }
+        extend_match(&self.buf, self.read_pos + forward, 2, dist + 1, len_limit) as u32
     }
 
     #[inline(always)]
