@@ -94,13 +94,14 @@ pub struct Session {
     totals_seen: bool,
 }
 
-/// The ring mapping of section 10: packing 0 to 0.7, verifying 0.7 to 1 (lighter colour),
+/// The ring mapping of section 10: packing, which reads every part back as it goes, 0 to
+/// 0.97, the last check 0.97 to 1 (lighter colour),
 /// extracting 0 to 1. None for a phase without a ring.
 pub fn ring(phase: u8, done: u64, total: u64) -> Option<(f32, bool)> {
     let r = if total == 0 { 0.0 } else { (done as f64 / total as f64).clamp(0.0, 1.0) as f32 };
     match phase {
-        compurr_core::PHASE_PACKING => Some((0.7 * r, false)),
-        compurr_core::PHASE_VERIFYING => Some((0.7 + 0.3 * r, true)),
+        compurr_core::PHASE_PACKING => Some((0.97 * r, false)),
+        compurr_core::PHASE_VERIFYING => Some((0.97 + 0.03 * r, true)),
         compurr_core::PHASE_EXTRACTING => Some((r, false)),
         _ => None,
     }
@@ -675,11 +676,11 @@ mod tests {
     #[test]
     fn ring_mapping_follows_section_10() {
         assert_eq!(ring(1, 0, 100), Some((0.0, false)));
-        assert_eq!(ring(1, 50, 100), Some((0.35, false)));
-        assert_eq!(ring(1, 100, 100), Some((0.7, false)));
-        assert_eq!(ring(2, 0, 100), Some((0.7, true)));
+        assert_eq!(ring(1, 50, 100), Some((0.485, false)));
+        assert_eq!(ring(1, 100, 100), Some((0.97, false)));
+        assert_eq!(ring(2, 0, 100), Some((0.97, true)));
         let (f, v) = ring(2, 50, 100).unwrap();
-        assert!((f - 0.85).abs() < 1e-6 && v);
+        assert!((f - 0.985).abs() < 1e-6 && v);
         assert_eq!(ring(2, 100, 100), Some((1.0, true)));
         assert_eq!(ring(4, 42, 100), Some((0.42, false)));
         assert_eq!(ring(4, 5, 0), Some((0.0, false)));
@@ -698,7 +699,7 @@ mod tests {
         s.on_event(&Event::Totals { files: 1, dirs: 0, bytes: 10 });
         assert_eq!(
             s.on_event(&progress),
-            Some(Input::JobProgress { fraction: Some(0.35), verifying: false })
+            Some(Input::JobProgress { fraction: Some(0.485), verifying: false })
         );
         assert_eq!(s.progress, Some((Work::Compressing, 0.35)));
     }

@@ -25,6 +25,8 @@ pub const END_MAGIC: [u8; 8] = *b"PURREND\x1a";
 pub const VERSION: (u8, u8) = (1, 0);
 pub const HEADER_FIXED_LEN: usize = 16;
 pub const NOTE: &[u8] = b"Compurr archive. Open it with Compurr.\n";
+/// Bytes this version writes before the first frame.
+pub const HEADER_LEN: u16 = (HEADER_FIXED_LEN + NOTE.len()) as u16;
 pub const FRAME_HEADER_LEN: usize = 24;
 pub const TRAILER_LEN: usize = 64;
 pub const FRAME_MAX: usize = 1 << 20;

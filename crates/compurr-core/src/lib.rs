@@ -40,9 +40,9 @@ pub enum Profile {
 pub struct Options {
     /// Default Balanced.
     pub profile: Profile,
-    /// Default 256; clamped to 128..=4096.
+    /// Default 0: a sixteenth of the PC's memory, within 256..=1024. Else clamped to 128..=4096.
     pub budget_mib: u32,
-    /// 0 = clamp(logical processors - 1, 1, 8).
+    /// 0 = clamp(logical processors - 1, 1, 16).
     pub threads: u32,
     /// Default false; EcoQoS on workers and half the workers.
     pub eco: bool,
@@ -56,7 +56,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             profile: Profile::Balanced,
-            budget_mib: 256,
+            budget_mib: 0,
             threads: 0,
             eco: false,
             verify: true,
@@ -239,16 +239,20 @@ fn guarded<T>(f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
         .unwrap_or(Err(Error::Internal("a panic inside the engine")))
 }
 
-/// The job budget in bytes, clamped to 128..=4096 MiB.
+/// The job budget in bytes: `budget_mib` clamped to 128..=4096 MiB, or with 0 a sixteenth of the
+/// PC's memory, at least 256 MiB and at most 1 GiB.
 pub fn budget_bytes(opts: &Options) -> u64 {
-    u64::from(opts.budget_mib.clamp(128, 4096)) << 20
+    match opts.budget_mib {
+        0 => ((sys::physical_memory() / 16) >> 20).clamp(256, 1024) << 20,
+        mib => u64::from(mib.clamp(128, 4096)) << 20,
+    }
 }
 
-/// Worker threads: `threads`, or clamp(logical processors - 1, 1, 8); halved with `eco`.
+/// Worker threads: `threads`, or clamp(logical processors - 1, 1, 16); halved with `eco`.
 pub fn workers(opts: &Options) -> usize {
     let n = if opts.threads == 0 {
         let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
-        logical.saturating_sub(1).clamp(1, 8)
+        logical.saturating_sub(1).clamp(1, 16)
     } else {
         opts.threads as usize
     };
@@ -620,7 +624,9 @@ mod tests {
     fn options_default_to_the_contract() {
         let o = Options::default();
         assert_eq!(o.profile, Profile::Balanced);
-        assert_eq!((o.budget_mib, o.threads), (256, 0));
+        assert_eq!((o.budget_mib, o.threads), (0, 0));
+        let auto = budget_bytes(&o) >> 20;
+        assert!((256..=1024).contains(&auto), "{auto} MiB");
         assert!(!o.eco && o.verify && o.typed);
     }
 

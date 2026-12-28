@@ -16,6 +16,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     SetFileAttributesW, SetFileTime,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, SetThreadInformation, SetThreadPriority,
     THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED,
@@ -97,6 +98,14 @@ pub(crate) fn set_mtime(path: &Path, filetime: u64) -> io::Result<()> {
     if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+/// Bytes of memory Windows can use, or 0 when it does not say.
+pub(crate) fn physical_memory() -> u64 {
+    let mut status =
+        MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: a valid struct that states its own size.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 { status.ullTotalPhys } else { 0 }
+}
+
 /// The user's Downloads folder (`FOLDERID_Downloads`).
 pub(crate) fn downloads_dir() -> Option<PathBuf> {
     let mut raw: windows_sys::core::PWSTR = std::ptr::null_mut();
@@ -150,7 +159,7 @@ mod tests {
         THREAD_PRIORITY_NORMAL as NORMAL, ThreadPowerThrottling,
     };
 
-    use crate::{Control, Dest, Job, Options, PHASE_PACKING, PHASE_VERIFYING};
+    use crate::{Control, Dest, Job, Options, PHASE_PACKING};
 
     /// What every worker had in force when `worker_thread` returned, read back from Windows: the
     /// address of its job's `Control`, the job's phase, the thread priority, EcoQoS on.
@@ -180,8 +189,7 @@ mod tests {
         seen.push((ctl, phase, priority, eco));
     }
 
-    /// Section 7, "Threads": the workers of a compress job, pack phase and verify pass, run below
-    /// normal; the workers of an extract, test or salvage job keep the normal priority they start
+    /// Section 7, "Threads": the workers of a compress job run below normal; the workers of an extract, test or salvage job keep the normal priority they start
     /// with. With `eco` every one of them also has EcoQoS.
     #[test]
     fn priority_follows_the_kind_of_job() {
@@ -214,7 +222,6 @@ mod tests {
             };
             let jobs = [
                 ("compress, pack phase", of(compress, Some(PHASE_PACKING)), BELOW),
-                ("compress, verify pass", of(compress, Some(PHASE_VERIFYING)), BELOW),
                 ("compress, every worker", of(compress, None), BELOW),
                 ("extract", of(extract, None), NORMAL),
                 ("test", of(test, None), NORMAL),

@@ -90,10 +90,6 @@ impl Damage {
         self.bad.is_empty()
     }
 
-    pub(crate) fn typed_only(&self) -> bool {
-        self.bad.iter().all(|b| b.1.is_some())
-    }
-
     /// Entries with a damaged extent, and every duplicate of such an entry.
     pub(crate) fn entries(&self, index: &Index) -> BTreeSet<u32> {
         let mut out = BTreeSet::new();
@@ -193,7 +189,8 @@ impl Read for Frames<'_, '_> {
 }
 
 struct Ctx<'a, 'j> {
-    ar: &'a Archive,
+    /// The archive file, for error messages.
+    path: &'a Path,
     sink: &'a dyn Sink,
     progress: &'a AtomicU64,
     job: &'a Job<'j>,
@@ -349,11 +346,7 @@ fn land(
 
 impl Ctx<'_, '_> {
     fn read_error(&self, e: io::Error) -> Error {
-        Error::Io {
-            op: "read",
-            path: crate::paths::display(&self.ar.path),
-            code: crate::sys::code(&e),
-        }
+        Error::Io { op: "read", path: crate::paths::display(self.path), code: crate::sys::code(&e) }
     }
 }
 
@@ -364,12 +357,11 @@ fn hash16(h: &blake3::Hasher) -> [u8; 16] {
 }
 
 /// Damaged entries of one chunk (None: the whole chunk), each with the cause if one is known.
-type ChunkDamage = Vec<(Option<u32>, Option<FormatError>)>;
+pub(crate) type ChunkDamage = Vec<(Option<u32>, Option<FormatError>)>;
 
 /// Decodes one chunk. Returns its damage; Err only for a failed write, a failed read of the
 /// archive file, or a stop.
-fn decode_chunk(ctx: &Ctx, id: u32, src: &mut dyn FrameSource) -> Result<ChunkDamage, Error> {
-    let chunk = &ctx.ar.index.chunks[id as usize];
+fn decode_chunk(ctx: &Ctx, chunk: &Chunk, src: &mut dyn FrameSource) -> Result<ChunkDamage, Error> {
     let whole = |why| FormatError::BadFrame { offset: chunk.first_frame, why };
     let mut bad = Vec::new();
     let mut frames = Frames {
@@ -631,10 +623,37 @@ pub(crate) fn decode_all(
                 s.spawn(|| pool.work(job));
             }
         }
-        let ctx = Ctx { ar, sink, progress, job, gate: &gate, pool: pool.as_ref() };
-        if one { one_pass(&ctx) } else { chunk_by_chunk(&ctx, workers) }
+        let ctx = Ctx { path: &ar.path, sink, progress, job, gate: &gate, pool: pool.as_ref() };
+        if one { one_pass(&ctx, ar) } else { chunk_by_chunk(&ctx, ar, workers) }
     });
     job.merge(Ok(damage))
+}
+
+/// The frames of chunk `id`, read back from an archive that is still being written. Everything up
+/// to the chunk's LAST frame must be in the file already.
+fn walk_part(path: &Path, id: u32, first_frame: u64) -> Result<Walk, FormatError> {
+    let file = File::open(path).map_err(FormatError::Io)?;
+    let src = BufReader::with_capacity(64 << 10, file);
+    // The index is not there yet, so nothing but the end of the file bounds the walk.
+    let mut reader = Reader::attach(src, 0, compurr_format::HEADER_LEN, u64::MAX, u32::MAX);
+    reader.seek_frame(first_frame)?;
+    Ok(Walk { reader, chunk: id, seq: 0, done: false })
+}
+
+/// Reads a finished chunk back from the part file, decodes it and checks every hash.
+pub(crate) fn check_chunk(
+    path: &Path,
+    id: u32,
+    chunk: &Chunk,
+    gate: &Gate,
+    job: &Job,
+) -> Result<ChunkDamage, Error> {
+    let ctx = Ctx { path, sink: &NoSink, progress: &job.ctl.verified, job, gate, pool: None };
+    match walk_part(path, id, chunk.first_frame) {
+        Ok(mut walk) => decode_chunk(&ctx, chunk, &mut walk),
+        Err(FormatError::Io(e)) => Err(ctx.read_error(e)),
+        Err(e) => Ok(vec![(None, Some(e))]),
+    }
 }
 
 fn add(damage: &Mutex<Damage>, chunk: u32, items: Vec<(Option<u32>, Option<FormatError>)>) {
@@ -644,8 +663,7 @@ fn add(damage: &Mutex<Damage>, chunk: u32, items: Vec<(Option<u32>, Option<Forma
     }
 }
 
-fn chunk_by_chunk(ctx: &Ctx, workers: usize) -> Damage {
-    let ar = ctx.ar;
+fn chunk_by_chunk(ctx: &Ctx, ar: &Archive, workers: usize) -> Damage {
     let chunks = &ar.index.chunks;
     let gate = ctx.gate;
     let next = AtomicUsize::new(0);
@@ -680,7 +698,7 @@ fn chunk_by_chunk(ctx: &Ctx, workers: usize) -> Damage {
                             };
                         }
                         let mut walk = Walk { reader, chunk: id as u32, seq: 0, done: false };
-                        decode_chunk(ctx, id as u32, &mut walk)
+                        decode_chunk(ctx, chunk, &mut walk)
                     };
                     match run() {
                         Ok(items) => add(&damage, id as u32, items),
@@ -713,8 +731,7 @@ enum State {
     Dead,
 }
 
-fn one_pass(ctx: &Ctx) -> Damage {
-    let ar = ctx.ar;
+fn one_pass(ctx: &Ctx, ar: &Archive) -> Damage {
     let chunks = &ar.index.chunks;
     let damage = Mutex::new(Damage::default());
     let file = match File::open(&ar.path) {
@@ -813,7 +830,7 @@ fn one_pass(ctx: &Ctx) -> Damage {
                         let _live = Live(live, m);
                         crate::sys::worker_thread(ctx.job);
                         let mut src = Chan { rx, first_frame, done: false };
-                        match decode_chunk(ctx, c as u32, &mut src) {
+                        match decode_chunk(ctx, &chunks[c], &mut src) {
                             Ok(items) => add(damage, c as u32, items),
                             Err(e) => ctx.job.fail(e),
                         }

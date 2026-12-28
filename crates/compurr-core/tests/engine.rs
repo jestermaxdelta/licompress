@@ -839,11 +839,7 @@ fn cancel_case(limit: Duration) {
             }),
             true,
         ),
-        (
-            "verifying".into(),
-            Box::new(|c| c.phase.load(Ordering::Relaxed) == PHASE_VERIFYING),
-            true,
-        ),
+        ("verifying".into(), Box::new(|c| c.verified.load(Ordering::Relaxed) > 0), true),
     ];
     let seed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos() as u64;
     eprintln!("cancel seed {seed}");
@@ -853,14 +849,7 @@ fn cancel_case(limit: Duration) {
         let verify = k % 2 == 1;
         let what = format!("{share} per mille {}", if verify { "verified" } else { "packed" });
         let point: Point = Box::new(move |c| {
-            let done = if verify {
-                if c.phase.load(Ordering::Relaxed) != PHASE_VERIFYING {
-                    return false;
-                }
-                c.verified.load(Ordering::Relaxed)
-            } else {
-                c.packed.load(Ordering::Relaxed)
-            };
+            let done = if verify { &c.verified } else { &c.packed }.load(Ordering::Relaxed);
             done * 1000 >= share * c.total.load(Ordering::Relaxed).max(1)
         });
         points.push((what, point, false));
@@ -1055,12 +1044,15 @@ fn lzma2_chunks_are_cut_at_16_mib_and_others_are_not() {
     for p in &exe_at {
         assert!(matches!(one.chunks[p.2].codec, Codec::Lzma2 { .. }));
     }
-    // The text: one extent in one PPMd7 chunk, above the LZMA2 cut.
+    // The text is cut at the same size, into PPMd7 chunks.
     let txt_at = places(&one, "big.txt");
-    assert_eq!(txt_at.len(), 1, "{txt_at:?}");
-    let txt_chunk = &one.chunks[txt_at[0].2];
-    assert!(matches!(txt_chunk.codec, Codec::Ppmd7 { .. }));
-    assert_eq!(txt_chunk.dec_len, TXT_LEN as u64);
+    assert_eq!(
+        txt_at.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(),
+        [(0, CUT), (CUT, TXT_LEN as u64 - CUT)]
+    );
+    for p in &txt_at {
+        assert!(matches!(one.chunks[p.2].codec, Codec::Ppmd7 { .. }));
+    }
 
     // More workers change the frame order only: the same chunks, codecs and extents.
     let (four, archive) = pack(Profile::Balanced, 4);

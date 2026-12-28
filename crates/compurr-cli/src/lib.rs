@@ -30,7 +30,7 @@ purr --version | --help
 
 options for c and auto:
   --light               Light profile (default Balanced)
-  --budget MIB          job memory budget (default 256)
+  --budget MIB          job memory budget (default 0: 1/16 of the PC's memory, 256 to 1024)
   --threads N           worker threads (default automatic)
   --eco                 EcoQoS and half the workers
   --no-typed            generic lane only
@@ -38,7 +38,7 @@ options for c and auto:
   --no-verify           skip the verify pass (benchmark rows only; a usage error together with --events)
   -o PATH               c: output file. auto and x: destination folder
 common:
-  --budget MIB          also accepted by x and t: the memory budget for decoding (default 256)
+  --budget MIB          also accepted by x and t: the memory budget for decoding
   --events              worker mode: protocol on stdout (8.2) instead of human text
   --json                one JSON object per finished operation on stdout (8.3) instead of human text
   --stdin-paths         read PATH lines from stdin (8.2) instead of the command line
@@ -158,9 +158,6 @@ fn parse(args: &[OsString]) -> Result<Parsed, String> {
     }
     if cmd == Cmd::L && (a.stdin_paths || a.paths.len() != 1) {
         return Err("l takes exactly one archive".into());
-    }
-    if a.opts.budget_mib == 0 {
-        return Err("--budget must be at least 1".into());
     }
     Ok(Parsed::Run(a))
 }
@@ -426,7 +423,12 @@ impl Session<'_> {
             });
         }
         let done = match phase {
-            PHASE_PACKING | PHASE_EXTRACTING => ctl.packed.load(Ordering::Relaxed),
+            // Every chunk is read back and checked right after it is packed.
+            PHASE_PACKING => {
+                let (packed, verified) = (&ctl.packed, &ctl.verified);
+                (3 * packed.load(Ordering::Relaxed) + verified.load(Ordering::Relaxed)) / 4
+            }
+            PHASE_EXTRACTING => ctl.packed.load(Ordering::Relaxed),
             PHASE_VERIFYING => ctl.verified.load(Ordering::Relaxed),
             _ => return,
         };
@@ -673,7 +675,7 @@ fn json_done(
         sys::peak_commit(),
         env!("CARGO_PKG_VERSION"),
         if light { "light" } else { "balanced" },
-        o.budget_mib.clamp(128, 4096),
+        compurr_core::budget_bytes(o) >> 20,
         compurr_core::workers(o),
         o.eco,
         o.verify,

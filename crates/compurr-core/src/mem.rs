@@ -87,6 +87,43 @@ impl Gate {
         Some(Permit { gate: self, held: want })
     }
 
+    /// Takes the first task of `queue` whose memory is free, waiting until one fits. Tasks behind
+    /// the first one may run before it, but only `patience` times in a row: then the first task
+    /// gets the next memory that comes free. None once the queue is empty or `stop` says so.
+    pub(crate) fn next_task(
+        &self,
+        queue: &Mutex<Queue>,
+        patience: usize,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<(usize, Permit<'_>)> {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            {
+                let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                if q.tasks.is_empty() || stop() {
+                    return None;
+                }
+                let reach = if q.passed < patience { q.tasks.len() } else { 1 };
+                let fits = |&(want, _): &(u64, usize)| want.min(self.capacity) <= s.free;
+                // Whoever waits for memory to finish a running task was there first.
+                if s.serving == s.next_ticket
+                    && let Some(at) = q.tasks[..reach].iter().position(fits)
+                {
+                    q.passed = if at == 0 { 0 } else { q.passed + 1 };
+                    let (want, task) = q.tasks.remove(at);
+                    let held = want.min(self.capacity);
+                    s.free -= held;
+                    return Some((task, Permit { gate: self, held }));
+                }
+            }
+            s = self
+                .cv
+                .wait_timeout(s, Duration::from_millis(100))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
+
     fn release(&self, amount: u64) {
         if amount == 0 {
             return;
@@ -97,12 +134,29 @@ impl Gate {
     }
 }
 
+/// Tasks waiting for memory, `(bytes, task)`, in the order they should start.
+pub(crate) struct Queue {
+    tasks: Vec<(u64, usize)>,
+    /// How many tasks in a row were started ahead of the first one.
+    passed: usize,
+}
+
+impl Queue {
+    pub(crate) fn new(tasks: Vec<(u64, usize)>) -> Queue {
+        Queue { tasks, passed: 0 }
+    }
+}
+
 pub(crate) struct Permit<'a> {
     gate: &'a Gate,
     held: u64,
 }
 
 impl Permit<'_> {
+    pub(crate) fn held(&self) -> u64 {
+        self.held
+    }
+
     /// Keeps only `to` bytes (when the work now needs less, for example a blob after encoding).
     pub(crate) fn shrink(&mut self, to: u64) {
         if to < self.held {
@@ -169,6 +223,29 @@ mod tests {
             assert!(matches!(waiter.join().unwrap(), Err(Error::Cancelled)));
         });
         drop(big);
+    }
+
+    #[test]
+    fn small_tasks_fill_in_behind_a_large_one_but_do_not_starve_it() {
+        let gate = Gate::new(100);
+        let tasks = vec![(80, 0), (30, 1), (30, 2), (30, 3)];
+        let queue = Mutex::new(Queue::new(tasks));
+        let go = || false;
+        let busy = gate.acquire(40, &go).unwrap();
+        let (a, first) = gate.next_task(&queue, 2, &go).unwrap();
+        let (b, second) = gate.next_task(&queue, 2, &go).unwrap();
+        assert_eq!((a, b), (1, 2));
+        drop(first);
+        // Task 3 would fit, but the large one has waited long enough.
+        std::thread::scope(|s| {
+            let waiter = s.spawn(|| gate.next_task(&queue, 2, &go).map(|t| t.0));
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(queue.lock().unwrap().tasks.len(), 2);
+            drop((busy, second));
+            assert_eq!(waiter.join().unwrap(), Some(0));
+        });
+        assert_eq!(gate.next_task(&queue, 2, &go).unwrap().0, 3);
+        assert!(gate.next_task(&queue, 2, &go).is_none());
     }
 
     #[test]

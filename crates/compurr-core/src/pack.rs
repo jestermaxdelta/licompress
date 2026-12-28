@@ -1,7 +1,7 @@
 //! `compress` (section 7; PLAN 6.2): scan, classify, dedup, the typed lane, the generic lane, the
 //! writer thread, verify and publish.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -9,9 +9,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use compurr_format::{
@@ -23,7 +23,7 @@ use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ
 
 use crate::codec::{self, Encoder, Filter, MIB};
 use crate::journal::{Journal, random_u32};
-use crate::mem::Gate;
+use crate::mem::{Gate, Permit, Queue};
 use crate::scan::{self, Tree};
 use crate::source::Source;
 use crate::{
@@ -37,27 +37,12 @@ const SAMPLE: usize = 64 << 10;
 const TRIAL_MAX: u64 = 1 << 20;
 const GENERIC_TRIAL: u32 = 128 << 10;
 const TRIAL_MODEL: u32 = 4 << 20;
-/// Most bytes one LZMA2 chunk of the generic lane holds (section 7, "Chunk sizes"). LZMA2 is the
-/// slow codec, so its data is cut small enough to run on several workers and to decode side by
-/// side; with the 4 MiB dictionary a cut costs at most one dictionary of context.
-const LZMA2_CHUNK_MAX: u64 = 16 << 20;
-
-enum Failure {
-    /// The verify pass failed only in typed extents of these source files.
-    Typed {
-        paths: Vec<PathBuf>,
-        entries: Vec<String>,
-        /// `typed_unit_max_ms` of the attempt that failed.
-        unit_ms: u64,
-    },
-    Error(Error),
-}
-
-impl From<Error> for Failure {
-    fn from(e: Error) -> Self {
-        Failure::Error(e)
-    }
-}
+/// Most bytes one compressed chunk of the generic lane holds (section 7, "Chunk sizes"). A chunk
+/// is packed, checked and unpacked by one thread, so a big file is cut small enough to keep every
+/// worker busy; a cut costs at most one dictionary of context, or PPMd7's start-up.
+const SOLID_CHUNK_MAX: u64 = 16 << 20;
+/// Typed units are gathered into one chunk up to this many original bytes.
+const TYPED_GROUP: u64 = 1 << 20;
 
 pub(crate) fn compress(
     inputs: &[PathBuf],
@@ -66,26 +51,52 @@ pub(crate) fn compress(
     ctl: &Control,
 ) -> Result<Summary, Error> {
     let started = Instant::now();
-    let mut no_typed = HashSet::new();
-    let mut retried = false;
-    let mut unit_ms = 0;
-    loop {
-        ctl.reset_progress();
-        match attempt(inputs, dest, opts, ctl, &no_typed, started) {
-            Ok(mut summary) => {
-                summary.retried_without_typed = retried;
-                summary.typed_unit_max_ms = summary.typed_unit_max_ms.max(unit_ms);
-                return Ok(summary);
-            }
-            Err(Failure::Typed { paths, unit_ms: ms, .. }) if !retried => {
-                retried = true;
-                unit_ms = ms;
-                no_typed.extend(paths);
-            }
-            Err(Failure::Typed { entries, .. }) => return Err(Error::VerifyFailed { entries }),
-            Err(Failure::Error(e)) => return Err(e),
+    ctl.reset_progress();
+    if inputs.is_empty() {
+        return Err(Error::NothingToDo);
+    }
+    let job = Job { compress: true, ..Job::new(ctl, opts.eco) };
+    let warn = Warnings::new();
+    let mut ext_inputs = Vec::new();
+    for p in inputs {
+        match paths::extended(p) {
+            Ok(x) => ext_inputs.push(x),
+            Err(e) => warn.push(p, WarningKind::Unreadable(crate::sys::code(&e))),
         }
     }
+    let Some(first) = ext_inputs.first().cloned() else {
+        return Err(Error::NothingToDo);
+    };
+    let (mut part, file) = output(inputs, &first, dest)?;
+    let done = AtomicBool::new(false);
+    let result = std::thread::scope(|s| {
+        // Deletes the part file within 2 s of a cancel, whatever the workers are doing.
+        let guard_path = part.path.clone();
+        let done = &done;
+        let guard = s.spawn(move || {
+            while !done.load(Ordering::Relaxed) {
+                if ctl.cancel.load(Ordering::Relaxed) {
+                    let _ = std::fs::remove_file(&guard_path);
+                    return;
+                }
+                std::thread::park_timeout(Duration::from_millis(50));
+            }
+        });
+        let r = run(&ext_inputs, &mut part, file, opts, &job, &warn, started);
+        done.store(true, Ordering::Relaxed);
+        guard.thread().unpark();
+        r
+    });
+    if ctl.cancel.load(Ordering::Relaxed) && result.is_err() {
+        return Err(Error::Cancelled);
+    }
+    let mut summary = result?;
+    drop(part);
+    let (warnings, count) = warn.into_parts();
+    summary.warnings = warnings;
+    summary.warning_count = count;
+    summary.elapsed_ms = started.elapsed().as_millis() as u64;
+    Ok(summary)
 }
 
 use crate::io_error;
@@ -203,62 +214,6 @@ fn output(inputs: &[PathBuf], first: &Path, dest: &Dest) -> Result<(Part, File),
     }
 }
 
-fn attempt(
-    inputs: &[PathBuf],
-    dest: &Dest,
-    opts: &Options,
-    ctl: &Control,
-    no_typed: &HashSet<PathBuf>,
-    started: Instant,
-) -> Result<Summary, Failure> {
-    if inputs.is_empty() {
-        return Err(Error::NothingToDo.into());
-    }
-    let job = Job { compress: true, ..Job::new(ctl, opts.eco) };
-    let warn = Warnings::new();
-    let mut ext_inputs = Vec::new();
-    for p in inputs {
-        match paths::extended(p) {
-            Ok(x) => ext_inputs.push(x),
-            Err(e) => warn.push(p, WarningKind::Unreadable(crate::sys::code(&e))),
-        }
-    }
-    let Some(first) = ext_inputs.first().cloned() else {
-        return Err(Error::NothingToDo.into());
-    };
-    let (mut part, file) = output(inputs, &first, dest)?;
-    let done = AtomicBool::new(false);
-    let result = std::thread::scope(|s| {
-        // Deletes the part file within 2 s of a cancel, whatever the workers are doing.
-        let guard_path = part.path.clone();
-        let done = &done;
-        let guard = s.spawn(move || {
-            while !done.load(Ordering::Relaxed) {
-                if ctl.cancel.load(Ordering::Relaxed) {
-                    let _ = std::fs::remove_file(&guard_path);
-                    return;
-                }
-                std::thread::park_timeout(Duration::from_millis(50));
-            }
-        });
-        let r = run(&ext_inputs, &mut part, file, opts, &job, &warn, no_typed, started);
-        done.store(true, Ordering::Relaxed);
-        guard.thread().unpark();
-        r
-    });
-    if ctl.cancel.load(Ordering::Relaxed) && result.is_err() {
-        return Err(Error::Cancelled.into());
-    }
-    let mut summary = result?;
-    drop(part);
-    let (warnings, count) = warn.into_parts();
-    summary.warnings = warnings;
-    summary.warning_count = count;
-    summary.elapsed_ms = started.elapsed().as_millis() as u64;
-    Ok(summary)
-}
-
-#[allow(clippy::too_many_arguments)]
 fn run(
     inputs: &[PathBuf],
     part: &mut Part,
@@ -266,22 +221,28 @@ fn run(
     opts: &Options,
     job: &Job,
     warn: &Warnings,
-    no_typed: &HashSet<PathBuf>,
     started: Instant,
-) -> Result<Summary, Failure> {
+) -> Result<Summary, Error> {
     let ctl = job.ctl;
-    let budget = crate::budget_bytes(opts);
-    let workers = crate::workers(opts);
     let shown_final = part.folder.join(&part.name);
-    let packed =
-        pack(inputs, part, file, &shown_final, opts, budget, workers, job, warn, no_typed)?;
+    let packed = pack(inputs, part, file, &shown_final, opts, job, warn)?;
     let pack_ms = started.elapsed().as_millis() as u64;
     ctl.packed.store(ctl.total.load(Ordering::Relaxed), Ordering::Relaxed);
 
     let verify_start = Instant::now();
-    if opts.verify {
+    if let Some(digest) = packed.digest {
+        // Every chunk was read back and decoded by the worker that wrote it. What is left is the
+        // file table and the end of the file.
         ctl.phase.store(PHASE_VERIFYING, Ordering::Relaxed);
-        verify(part, &packed, budget, workers, job)?;
+        job.check()?;
+        let same = match crate::decode::open(&part.path) {
+            Ok(ar) => ar.len == packed.archive_len && index_digest(&ar.index) == digest,
+            Err(e @ Error::Io { .. }) => return Err(e),
+            Err(_) => false,
+        };
+        if !same {
+            return Err(Error::VerifyFailed { entries: Vec::new() });
+        }
         ctl.verified.store(ctl.total.load(Ordering::Relaxed), Ordering::Relaxed);
     }
     let verify_ms = verify_start.elapsed().as_millis() as u64;
@@ -298,13 +259,30 @@ fn run(
         warnings: Vec::new(),
         warning_count: 0,
         fallbacks: packed.fallbacks,
-        retried_without_typed: false,
+        retried_without_typed: packed.redone,
         routes: packed.routes,
         pack_ms,
         verify_ms,
         elapsed_ms: 0,
         typed_unit_max_ms: packed.typed_unit_max_ms,
     })
+}
+
+/// A hash over every field of the file table, to compare the one written with the one read back
+/// without holding both.
+fn index_digest(index: &Index) -> [u8; 32] {
+    struct Digest(blake3::Hasher);
+    impl std::hash::Hasher for Digest {
+        fn write(&mut self, bytes: &[u8]) {
+            self.0.update(bytes);
+        }
+        fn finish(&self) -> u64 {
+            0
+        }
+    }
+    let mut d = Digest(blake3::Hasher::new());
+    std::hash::Hash::hash(index, &mut d);
+    *d.0.finalize().as_bytes()
 }
 
 /// No-replace rename of the part file to its final name, numbering a taken name.
@@ -324,50 +302,18 @@ fn publish(part: &mut Part) -> Result<PathBuf, Error> {
     }
 }
 
-fn verify(
-    part: &Part,
-    packed: &Packed,
-    budget: u64,
-    workers: usize,
-    job: &Job,
-) -> Result<(), Failure> {
-    let failed = || Error::VerifyFailed { entries: Vec::new() };
-    let ar = match crate::decode::open(&part.path) {
-        Ok(ar) => ar,
-        Err(Error::Cancelled) => return Err(Error::Cancelled.into()),
-        Err(_) => return Err(failed().into()),
-    };
-    let damage = crate::decode::decode_all(
-        &ar,
-        &crate::decode::NoSink,
-        &job.ctl.verified,
-        budget,
-        workers,
-        false,
-        job,
-    )?;
-    if damage.is_empty() {
-        return Ok(());
-    }
-    let bad = damage.entries(&ar.index);
-    let entries: Vec<String> = bad.iter().take(1000).map(|&e| ar.index.entry_path(e)).collect();
-    if damage.typed_only() {
-        let paths = bad.iter().filter_map(|e| packed.typed_paths.get(e).cloned()).collect();
-        return Err(Failure::Typed { paths, entries, unit_ms: packed.typed_unit_max_ms });
-    }
-    Err(Error::VerifyFailed { entries }.into())
-}
-
-/// What packing leaves for verify, publish and the summary.
+/// What packing leaves for the last check, publish and the summary.
 struct Packed {
     archive_len: u64,
+    /// `index_digest` of the table written; None when the job does not verify.
+    digest: Option<[u8; 32]>,
     files: u64,
     dirs: u64,
     bytes_in: u64,
     fallbacks: u64,
+    /// A typed unit did not come back from the archive as it was, and went to the generic lane.
+    redone: bool,
     routes: Vec<RouteStat>,
-    /// Source path of every archive entry with a typed extent (the verify retry).
-    typed_paths: HashMap<u32, PathBuf>,
     /// The longest single typed `encode` call in milliseconds, rounded up; 0 when none ran.
     typed_unit_max_ms: u64,
 }
@@ -408,12 +354,11 @@ enum Kind {
 impl Kind {
     /// Most bytes one chunk of this kind holds. It depends on the kind alone, never on the
     /// worker count or a clock, so the same input gives the same chunks at any `--threads`.
-    /// PPMd7 keeps the format's 64 MiB (a cut would make it relearn its model), as do zstd and
-    /// STORE and the fast LZMA2 path for repetitive data.
+    /// STORE and the fast LZMA2 path for repetitive data keep the format's 64 MiB.
     fn chunk_max(self) -> u64 {
         match self {
-            Kind::Lzma2 => LZMA2_CHUNK_MAX,
-            Kind::Store | Kind::Zstd | Kind::Ppmd | Kind::Repetitive => CHUNK_MAX,
+            Kind::Lzma2 | Kind::Zstd | Kind::Ppmd => SOLID_CHUNK_MAX,
+            Kind::Store | Kind::Repetitive => CHUNK_MAX,
         }
     }
 }
@@ -567,7 +512,7 @@ fn sample_choice(src: &Source, size: u64, light: bool, job: &Job) -> Option<Kind
     {
         // Padded databases can have empty pages at all four original positions. Probe
         // between them too, scaling up to another 4 MiB without growing the buffer.
-        let checks = size.div_ceil(LZMA2_CHUNK_MAX).clamp(4, 64);
+        let checks = size.div_ceil(SOLID_CHUNK_MAX).clamp(4, 64);
         for i in 0..checks {
             job.check().ok()?;
             let off = (u128::from(span) * u128::from(2 * i + 1) / u128::from(2 * checks)) as u64;
@@ -722,7 +667,17 @@ fn chunk_codec(kind: Kind, total: u64, cap: u64) -> Codec {
 
 /// Messages to the writer thread.
 enum Msg {
-    Frame { chunk: u32, seq: u32, last: bool, payload: Vec<u8> },
+    Frame {
+        chunk: u32,
+        seq: u32,
+        last: bool,
+        payload: Vec<u8>,
+    },
+    /// Everything received so far goes to the file; the answer is where `chunk` starts.
+    Flush {
+        chunk: u32,
+        reply: SyncSender<u64>,
+    },
     Finish(Box<Index>),
 }
 
@@ -809,6 +764,13 @@ fn writer(file: File, part: &Path, shown: &Path, rx: Receiver<Msg>, job: &Job) -
                 bytes[c] += payload.len() as u64;
                 job.ctl.written.store(w.position(), Ordering::Relaxed);
             }
+            Msg::Flush { chunk, reply } => {
+                if let Err(e) = w.flush() {
+                    fail(e);
+                    return None;
+                }
+                let _ = reply.send(first.get(chunk as usize).copied().unwrap_or(0));
+            }
             Msg::Finish(mut index) => {
                 for (i, c) in index.chunks.iter_mut().enumerate() {
                     c.first_frame = first.get(i).copied().unwrap_or(0);
@@ -891,9 +853,24 @@ struct Pass<'a, 'j> {
     /// Range hashes dedup took of every canonical file.
     canon: &'a HashMap<u32, Vec<RangeHash>>,
     workers: usize,
-    verified_later: bool,
+    budget: u64,
+    light: bool,
+    /// The part file when every chunk is read back and checked, else None.
+    check: Option<&'a Path>,
+    outcome: &'a Outcome,
+}
+
+/// What the workers of one pack pass count.
+#[derive(Default)]
+struct Outcome {
+    /// Typed units that went to the generic lane.
+    fallbacks: AtomicU64,
+    /// One of them because it did not come back from the archive as it was.
+    redone: AtomicBool,
+    /// Chunks whose generic stream did not come back as it was.
+    bad: Mutex<Vec<(u32, Option<u32>)>>,
     /// The longest typed `encode` call so far, in milliseconds.
-    unit_ms: &'a AtomicU64,
+    unit_ms: AtomicU64,
 }
 
 /// Offset, length and hash of one range of a canonical file.
@@ -909,20 +886,18 @@ impl Pass<'_, '_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn pack(
     inputs: &[PathBuf],
     part: &Part,
     file: File,
     shown_final: &Path,
     opts: &Options,
-    budget: u64,
-    workers: usize,
     job: &Job,
     warn: &Warnings,
-    no_typed: &HashSet<PathBuf>,
 ) -> Result<Packed, Error> {
     let ctl = job.ctl;
+    let budget = crate::budget_bytes(opts);
+    let workers = crate::workers(opts);
     let light = opts.profile == Profile::Light;
     let mut tree = scan::scan(inputs, &part.path, budget, job, warn)?;
     if tree.entries.is_empty() {
@@ -957,7 +932,7 @@ fn pack(
         let head = &buf[..n];
         let class = compurr_typed::sniff(head, size);
         let mut units = Vec::new();
-        if typed_on && !no_typed.contains(&path) {
+        if typed_on {
             units = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 compurr_typed::plan(class, &src, gate.capacity(), Effort::Full)
             }))
@@ -993,10 +968,8 @@ fn pack(
     job.check()?;
 
     let events = Events::default();
-    let unit_ms = AtomicU64::new(0);
-    let mut fallbacks = 0;
+    let outcome = Outcome::default();
     let (tx, rx) = mpsc::sync_channel::<Msg>(4);
-    let mut typed_paths = HashMap::new();
     let written = std::thread::scope(|s| {
         let w = s.spawn(|| writer(file, &part.path, shown_final, rx, job));
         let pass = Pass {
@@ -1006,22 +979,14 @@ fn pack(
             events: &events,
             canon: &canon,
             workers,
-            verified_later: opts.verify,
-            unit_ms: &unit_ms,
+            budget,
+            light,
+            check: opts.verify.then_some(&part.path),
+            outcome: &outcome,
         };
-        let result = lanes(&pass, &files, &infos, &tx, &mut fallbacks, light, budget);
+        let result = lanes(&pass, &files, &infos, &tx);
         let result = result.and_then(|(chunks, bad_canon)| {
-            let index = build_index(
-                tree,
-                &files,
-                &infos,
-                chunks,
-                &bad_canon,
-                &events,
-                warn,
-                opts,
-                &mut typed_paths,
-            );
+            let index = build_index(tree, &files, &infos, chunks, &bad_canon, &events, warn, opts);
             if index.entries.is_empty() {
                 return Err(Error::NothingToDo);
             }
@@ -1036,17 +1001,26 @@ fn pack(
     })?;
 
     let index = &written.index;
+    let bad = outcome.bad.into_inner().unwrap_or_else(|e| e.into_inner());
+    if !bad.is_empty() {
+        let damage = crate::decode::Damage { bad, cause: None };
+        let entries = damage.entries(index).into_iter().take(1000);
+        return Err(Error::VerifyFailed {
+            entries: entries.map(|e| index.entry_path(e)).collect(),
+        });
+    }
     let routes = route_stats(index, &written.chunk_bytes);
     let files_n = routes.iter().map(|r| r.files).sum();
     Ok(Packed {
         archive_len: written.archive_len,
+        digest: opts.verify.then(|| index_digest(index)),
         files: files_n,
         dirs: index.entries.len() as u64 - files_n,
         bytes_in: routes.iter().map(|r| r.bytes_in).sum(),
-        fallbacks,
+        fallbacks: outcome.fallbacks.into_inner(),
+        redone: outcome.redone.into_inner(),
         routes,
-        typed_paths,
-        typed_unit_max_ms: unit_ms.load(Ordering::Relaxed),
+        typed_unit_max_ms: outcome.unit_ms.into_inner(),
     })
 }
 
@@ -1162,7 +1136,7 @@ fn dedup(
                 if job.stopped() {
                     return None;
                 }
-                let piece_left = piece_at + LZMA2_CHUNK_MAX - done;
+                let piece_left = piece_at + SOLID_CHUNK_MAX - done;
                 let n = (len - done).min(piece_left).min(buf.len() as u64) as usize;
                 if src.read_full_at(off + done, &mut buf[..n]).ok()? != n {
                     return None;
@@ -1172,9 +1146,9 @@ fn dedup(
                     part.update(&buf[..n]);
                 }
                 done += n as u64;
-                if len > LZMA2_CHUNK_MAX {
+                if len > SOLID_CHUNK_MAX {
                     piece.update(&buf[..n]);
-                    if done == len || done == piece_at + LZMA2_CHUNK_MAX {
+                    if done == len || done == piece_at + SOLID_CHUNK_MAX {
                         list.push((off + piece_at, done - piece_at, hash16(&piece)));
                         piece = blake3::Hasher::new();
                         piece_at = done;
@@ -1202,40 +1176,53 @@ fn dedup(
     canon
 }
 
-/// Phase A, Phase B and the demoted duplicates. Returns every chunk in id order.
+/// Every chunk of the archive, in id order, and the canonical files whose duplicates had to be
+/// packed as ordinary files.
 fn lanes(
     pass: &Pass,
     files: &[u32],
     infos: &[Option<Info>],
     tx: &SyncSender<Msg>,
-    fallbacks: &mut u64,
-    light: bool,
-    budget: u64,
 ) -> Result<(Vec<Chunk>, BTreeSet<u32>), Error> {
     let tree = pass.tree;
-    let job = pass.job;
-    let todo: Vec<_> = (0..files.len())
+    let units_of = |k: usize| infos[k].as_ref().map_or(&[][..], Info::units);
+    let (typed, plain): (Vec<usize>, Vec<usize>) = (0..files.len())
         .filter(|&k| infos[k].is_some() && tree.entries[files[k] as usize].dup_of.is_none())
-        .collect();
+        .partition(|&k| !units_of(k).is_empty());
 
-    // Keep results in the same order as the units, borrowing each file's slice.
-    let mut units = Vec::new();
-    let mut spans = HashMap::new();
-    for &k in &todo {
-        let plan = infos[k].as_ref().expect("live file").units();
-        if !plan.is_empty() {
-            let start = units.len();
-            units.extend(plan.iter().map(|u| (files[k], u)));
-            spans.insert(k, start..units.len());
+    // Typed units and the files without any run side by side.
+    let units: Vec<_> =
+        typed.iter().flat_map(|&k| units_of(k).iter().map(move |u| (files[k], u))).collect();
+    let accepted: Vec<_> = units.iter().map(|_| AtomicBool::new(false)).collect();
+    let mut works = Vec::new();
+    let mut from = 0;
+    while from < units.len() {
+        // Small units share a chunk; a large one has its own, so nothing waits for its turn.
+        let mut to = from + 1;
+        let mut len = units[from].1.len;
+        while to < units.len() && len + units[to].1.len <= TYPED_GROUP {
+            len += units[to].1.len;
+            to += 1;
         }
+        works.push(Work::Typed(&units[from..to], &accepted[from..to]));
+        from = to;
     }
-    let (mut chunks, accepted) = phase_a(pass, &units, tx, fallbacks, budget)?;
-    drop(units);
-    let accepted_by_file = |k: usize| spans.get(&k).map_or(&[][..], |r| &accepted[r.clone()]);
-    let plans = generic_plans(pass, files, infos, &todo, &accepted_by_file, light);
-    job.check()?;
-    let first_id = chunks.len() as u32;
-    chunks.extend(phase_b(pass, &plans, first_id, tx)?);
+    let plans = generic_plans(pass, files, infos, &plain, &|_| &[]);
+    works.extend(plans.iter().map(Work::Generic));
+    let mut chunks = run_works(pass, &works, 0, tx)?;
+    drop(works);
+
+    // What the typed units left over: the bytes between them and the units that stay generic.
+    let accepted: Vec<_> = accepted.into_iter().map(AtomicBool::into_inner).collect();
+    let mut spans = HashMap::new();
+    let mut at = 0;
+    for &k in &typed {
+        let n = units_of(k).len();
+        spans.insert(k, &accepted[at..at + n]);
+        at += n;
+    }
+    let plans = generic_plans(pass, files, infos, &typed, &|k| spans[&k]);
+    chunks.extend(run_generic(pass, &plans, chunks.len(), tx)?);
 
     // Duplicates of a canonical file that changed or failed are packed as ordinary files.
     let bad_canon: BTreeSet<u32> = {
@@ -1253,16 +1240,154 @@ fn lanes(
                 tree.entries[files[k] as usize].dup_of.is_some_and(|c| bad_canon.contains(&c))
             })
             .collect();
-        let plans = generic_plans(pass, files, infos, &demoted, &|_| &[], light);
-        let first_id = chunks.len() as u32;
-        chunks.extend(phase_b(pass, &plans, first_id, tx)?);
+        let plans = generic_plans(pass, files, infos, &demoted, &|_| &[]);
+        chunks.extend(run_generic(pass, &plans, chunks.len(), tx)?);
     }
     Ok((chunks, bad_canon))
 }
 
-type UnitResult = Option<(Vec<u8>, Extent)>;
+/// What one worker does at a time. Each makes one chunk.
+enum Work<'a> {
+    /// Typed units into a STORE chunk, and whether the chunk holds each of them.
+    Typed(&'a [(u32, &'a Unit)], &'a [AtomicBool]),
+    Generic(&'a ChunkPlan),
+}
 
-fn typed_unit(pass: &Pass, entry: u32, unit: &Unit, budget: u64) -> UnitResult {
+impl Work<'_> {
+    /// Memory the encoder needs.
+    fn mem(&self) -> u64 {
+        match self {
+            Work::Typed(units, _) => units.iter().map(|u| u.1.enc_mem).max().unwrap_or(0),
+            Work::Generic(plan) => codec::enc_estimate(plan.codec),
+        }
+    }
+
+    /// Rough time it takes to pack and check, in nanoseconds of one thread. It only decides what
+    /// starts first, so that no long task is left to run alone at the end.
+    fn cost(&self) -> u64 {
+        match self {
+            Work::Typed(units, _) => units
+                .iter()
+                .map(|(_, u)| {
+                    u.len
+                        * match u.transform {
+                            Transform::JpegLepton => 100,
+                            Transform::PcmFlac => 30,
+                            _ => 1000,
+                        }
+                })
+                .sum(),
+            Work::Generic(plan) => {
+                plan.total
+                    * match plan.codec {
+                        Codec::Store => 2,
+                        Codec::Zstd { .. } => 15,
+                        Codec::Lzma2 { .. } if plan.repetitive => 20,
+                        Codec::Lzma2 { .. } => 550,
+                        Codec::Ppmd7 { .. } => 360,
+                    }
+            }
+        }
+    }
+}
+
+fn run_generic(
+    pass: &Pass,
+    plans: &[ChunkPlan],
+    first_id: usize,
+    tx: &SyncSender<Msg>,
+) -> Result<Vec<Chunk>, Error> {
+    let works: Vec<_> = plans.iter().map(Work::Generic).collect();
+    run_works(pass, &works, first_id, tx)
+}
+
+/// Packs and checks one chunk per work, as many side by side as memory allows and the longest
+/// first. Work `i` becomes chunk `first_id + i`, whatever order they run in.
+fn run_works(
+    pass: &Pass,
+    works: &[Work],
+    first_id: usize,
+    tx: &SyncSender<Msg>,
+) -> Result<Vec<Chunk>, Error> {
+    let job = pass.job;
+    let mut tasks: Vec<_> = works.iter().enumerate().map(|(i, w)| (w.mem(), i)).collect();
+    // One that needs a large part of the memory finds it free only at the start.
+    let large = pass.gate.capacity() / 4;
+    tasks.sort_by_cached_key(|&(mem, i)| std::cmp::Reverse((mem > large, works[i].cost())));
+    let queue = Mutex::new(Queue::new(tasks));
+    let done: Vec<OnceLock<Chunk>> = works.iter().map(|_| OnceLock::new()).collect();
+    std::thread::scope(|s| {
+        for _ in 0..pass.workers.min(works.len()) {
+            s.spawn(|| {
+                crate::sys::worker_thread(job);
+                while job.check().is_ok() {
+                    let next = pass.gate.next_task(&queue, 2 * pass.workers, &|| job.stopped());
+                    let Some((i, permit)) = next else {
+                        break;
+                    };
+                    match work_chunk(pass, &works[i], (first_id + i) as u32, tx, permit) {
+                        Ok(chunk) => _ = done[i].set(chunk),
+                        Err(e) => job.fail(e),
+                    }
+                }
+            });
+        }
+    });
+    job.merge(job.check())?;
+    done.into_iter()
+        .map(|c| c.into_inner().ok_or(Error::Internal("a chunk was not encoded")))
+        .collect()
+}
+
+/// Packs one chunk, then reads it back from the part file, decodes it and checks every hash.
+fn work_chunk<'a>(
+    pass: &Pass<'a, '_>,
+    work: &Work,
+    id: u32,
+    tx: &SyncSender<Msg>,
+    mut permit: Permit<'a>,
+) -> Result<Chunk, Error> {
+    let job = pass.job;
+    let mut chunk = match work {
+        Work::Typed(units, accepted) => typed_chunk(pass, units, accepted, id, tx)?,
+        Work::Generic(plan) => encode_chunk(pass, plan, id, tx)?,
+    };
+    let Some(path) = pass.check else {
+        return Ok(chunk);
+    };
+    let (reply, start) = mpsc::sync_channel(1);
+    tx.send(Msg::Flush { chunk: id, reply }).map_err(|_| Error::Cancelled)?;
+    chunk.first_frame = start.recv().map_err(|_| Error::Cancelled)?;
+    let want = (u64::from(chunk.mem_kib()) * 1024).saturating_sub(WORKER_OVERHEAD);
+    if want > permit.held() {
+        // Nothing is held while waiting, so whoever has the memory can finish.
+        drop(permit);
+        permit = pass.gate.acquire(want, &|| job.stopped())?;
+    }
+    permit.shrink(want);
+    let damage = crate::decode::check_chunk(path, id, &chunk, pass.gate, job)?;
+    let packed: Vec<_> = match work {
+        Work::Typed(_, accepted) => accepted.iter().filter(|a| a.load(Ordering::Relaxed)).collect(),
+        Work::Generic(_) => Vec::new(),
+    };
+    for (extent, _) in damage {
+        let Some((k, unit)) = extent.and_then(|k| Some((k, packed.get(k as usize)?))) else {
+            lock(&pass.outcome.bad).push((id, extent));
+            continue;
+        };
+        // The blob stays as bytes nobody reads, and the unit is packed again without its coder.
+        let ext = &mut chunk.extents[k as usize];
+        job.ctl.packed.fetch_sub(ext.raw_len, Ordering::Relaxed);
+        *ext = discard(ext.enc_len, Transform::None);
+        unit.store(false, Ordering::Relaxed);
+        pass.outcome.fallbacks.fetch_add(1, Ordering::Relaxed);
+        pass.outcome.redone.store(true, Ordering::Relaxed);
+    }
+    Ok(chunk)
+}
+
+/// One typed unit through its coder. None when it is better off in the generic lane.
+fn typed_unit(pass: &Pass, entry: u32, unit: &Unit) -> Option<(Vec<u8>, Extent)> {
     let e = &pass.tree.entries[entry as usize];
     let src = Source::open(&pass.tree.path(entry), e.size, true).ok()?;
     let mut raw = vec![0u8; unit.len as usize];
@@ -1276,13 +1401,13 @@ fn typed_unit(pass: &Pass, entry: u32, unit: &Unit, budget: u64) -> UnitResult {
     // route or coder is ever chosen from a clock.
     let started = Instant::now();
     let enc = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        compurr_typed::encode(unit, &raw, Effort::Full, pass.verified_later)
+        compurr_typed::encode(unit, &raw, Effort::Full, pass.check.is_some())
     }));
     let ms = started.elapsed().as_nanos().div_ceil(1_000_000) as u64;
-    pass.unit_ms.fetch_max(ms, Ordering::Relaxed);
+    pass.outcome.unit_ms.fetch_max(ms, Ordering::Relaxed);
     let enc = enc.ok().flatten()?;
     let mem_kib = enc.dec_mem.div_ceil(1024);
-    let fits = 2048 + mem_kib <= (budget - FIXED) / 1024 && mem_kib <= u64::from(MEM_KIB_MAX);
+    let fits = 2048 + mem_kib <= (pass.budget - FIXED) / 1024 && mem_kib <= u64::from(MEM_KIB_MAX);
     if enc.blob.is_empty() || enc.blob.len() >= raw.len() || !fits {
         return None;
     }
@@ -1300,106 +1425,37 @@ fn typed_unit(pass: &Pass, entry: u32, unit: &Unit, budget: u64) -> UnitResult {
     Some((enc.blob, extent))
 }
 
-/// Typed units encoded in parallel, their blobs written in plan order into STORE chunks.
-fn phase_a(
+/// Typed units, coded one after the other into a STORE chunk of their own.
+fn typed_chunk(
     pass: &Pass,
     units: &[(u32, &Unit)],
+    accepted: &[AtomicBool],
+    id: u32,
     tx: &SyncSender<Msg>,
-    fallbacks: &mut u64,
-    budget: u64,
-) -> Result<(Vec<Chunk>, Vec<bool>), Error> {
-    let job = pass.job;
-    let mut accepted = vec![false; units.len()];
-    let mut chunks: Vec<Chunk> = Vec::new();
-    if units.is_empty() {
-        return Ok((chunks, accepted));
+) -> Result<Chunk, Error> {
+    let gone = |_| Error::Cancelled;
+    let mut sink = FrameSink::new(tx, id);
+    let mut chunk = Chunk { codec: Codec::Store, dec_len: 0, first_frame: 0, extents: Vec::new() };
+    for ((entry, unit), accepted) in units.iter().zip(accepted) {
+        pass.job.check()?;
+        let Some((blob, extent)) = typed_unit(pass, *entry, unit) else {
+            pass.outcome.fallbacks.fetch_add(1, Ordering::Relaxed);
+            continue;
+        };
+        sink.write_all(&blob).map_err(gone)?;
+        pass.job.ctl.packed.fetch_add(extent.raw_len, Ordering::Relaxed);
+        chunk.dec_len += extent.enc_len;
+        chunk.extents.push(extent);
+        accepted.store(true, Ordering::Relaxed);
     }
-    let dispatch = Mutex::new(0usize);
-    let (rtx, rrx) = mpsc::channel::<(usize, UnitResult, crate::mem::Permit)>();
-    let mut broken = false;
-    std::thread::scope(|s| {
-        for _ in 0..pass.workers.clamp(1, units.len()) {
-            let rtx = rtx.clone();
-            let dispatch = &dispatch;
-            s.spawn(move || {
-                crate::sys::worker_thread(job);
-                loop {
-                    // Permits are granted in plan order, so the unit the writer waits for
-                    // always holds one.
-                    let (i, permit) = {
-                        let mut d = lock(dispatch);
-                        if *d >= units.len() || job.stopped() {
-                            break;
-                        }
-                        let i = *d;
-                        *d += 1;
-                        match pass.gate.acquire(units[i].1.enc_mem, &|| job.stopped()) {
-                            Ok(p) => (i, p),
-                            Err(_) => break,
-                        }
-                    };
-                    let (entry, u) = units[i];
-                    let result = typed_unit(pass, entry, u, budget);
-                    let mut permit = permit;
-                    permit.shrink(result.as_ref().map_or(0, |r| r.0.len() as u64));
-                    if rtx.send((i, result, permit)).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-        drop(rtx);
-        let mut pending = BTreeMap::new();
-        let mut next = 0;
-        let mut sink: Option<FrameSink> = None;
-        for (i, result, permit) in rrx {
-            pending.insert(i, (result, permit));
-            while let Some((result, permit)) = pending.remove(&next) {
-                let at = next;
-                next += 1;
-                let _permit = permit;
-                let Some((blob, extent)) = result else {
-                    *fallbacks += 1;
-                    continue;
-                };
-                if broken {
-                    continue;
-                }
-                let len = blob.len() as u64;
-                if chunks.last().is_some_and(|c| c.dec_len + len > CHUNK_MAX) {
-                    broken |= sink.take().is_some_and(|s| s.finish().is_err());
-                }
-                if sink.is_none() {
-                    sink = Some(FrameSink::new(tx, chunks.len() as u32));
-                    chunks.push(Chunk {
-                        codec: Codec::Store,
-                        dec_len: 0,
-                        first_frame: 0,
-                        extents: Vec::new(),
-                    });
-                }
-                if let Some(s) = sink.as_mut()
-                    && s.write_all(&blob).is_err()
-                {
-                    broken = true;
-                    continue;
-                }
-                job.ctl.packed.fetch_add(extent.raw_len, Ordering::Relaxed);
-                let chunk = chunks.last_mut().expect("a chunk is open");
-                chunk.dec_len += len;
-                chunk.extents.push(extent);
-                accepted[at] = true;
-            }
-        }
-        if let Some(s) = sink.take() {
-            broken |= s.finish().is_err();
-        }
-    });
-    job.merge(job.check())?;
-    if broken {
-        return Err(Error::Cancelled);
+    if chunk.extents.is_empty() {
+        // Every unit went to the generic lane; the chunk id must stay valid.
+        sink.write_all(&[0]).map_err(gone)?;
+        chunk.extents.push(discard(1, Transform::None));
+        chunk.dec_len = 1;
     }
-    Ok((chunks, accepted))
+    sink.finish().map_err(gone)?;
+    Ok(chunk)
 }
 
 /// Codec choice for `todo` files and their generic pieces packed into chunk plans.
@@ -1409,7 +1465,6 @@ fn generic_plans<'a>(
     infos: &[Option<Info>],
     todo: &[usize],
     accepted: &(dyn Fn(usize) -> &'a [bool] + Sync),
-    light: bool,
 ) -> Vec<ChunkPlan> {
     let tree = pass.tree;
     let choice = |k: usize| {
@@ -1421,7 +1476,7 @@ fn generic_plans<'a>(
             size,
             accepted(k).contains(&true),
             || tree.path(entry),
-            light,
+            pass.light,
             pass.gate,
             pass.job,
         )
@@ -1498,23 +1553,6 @@ fn generic_plans<'a>(
             pieces,
         })
         .collect()
-}
-
-/// Phase B: one independent codec run per chunk plan, chunks side by side as memory allows.
-fn phase_b(
-    pass: &Pass,
-    plans: &[ChunkPlan],
-    first_id: u32,
-    tx: &SyncSender<Msg>,
-) -> Result<Vec<Chunk>, Error> {
-    let job = pass.job;
-    let chunks = parallel(plans.len(), pass.workers, job, |i| {
-        let plan = &plans[i];
-        let _permit = pass.gate.acquire(codec::enc_estimate(plan.codec), &|| job.stopped()).ok()?;
-        encode_chunk(pass, plan, first_id + i as u32, tx).map_err(|e| job.fail(e)).ok()
-    });
-    job.merge(job.check())?;
-    chunks.into_iter().map(|c| c.ok_or(Error::Internal("a chunk was not encoded"))).collect()
 }
 
 fn discard(len: u64, transform: Transform) -> Extent {
@@ -1661,7 +1699,6 @@ fn build_index(
     events: &Events,
     warn: &Warnings,
     opts: &Options,
-    typed_paths: &mut HashMap<u32, PathBuf>,
 ) -> Index {
     let dropped = dropped_entries(files, infos, events);
     for (&entry, &code) in lock(&events.failed).iter() {
@@ -1693,9 +1730,6 @@ fn build_index(
             }
             let mapped = map(e.entry);
             if mapped != DISCARD && e.raw_off + e.raw_len <= tree.entries[e.entry as usize].size {
-                if opts.verify && e.transform.is_typed() {
-                    typed_paths.entry(mapped).or_insert_with(|| tree.path(e.entry));
-                }
                 e.entry = mapped;
             } else if e.transform.is_typed() {
                 *e = discard(e.enc_len, Transform::None);
