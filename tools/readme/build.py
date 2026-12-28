@@ -252,18 +252,6 @@ def download(glyphs):
     return svg.render("Download Compurr for Windows x64")
 
 
-def night_strip(glyphs, mascot, theme):
-    t = THEMES[theme]
-    svg = Svg(glyphs, 838, 110)
-    card(svg, t, rx=18)
-    for x, y, r in [(42, 62, 10), (85, 30, 5), (125, 76, 7), (194, 37, 8),
-                    (640, 76, 6), (700, 34, 9), (764, 68, 11), (791, 33, 4)]:
-        spark(svg, x, y, r, SUN if theme == "dark" else "#E89E24")
-    svg.add(mascot.placed("sleep", 219, -6, 118))
-    svg.text("Good night, big files.", 360, 64, 25, font="bold", fill=t["ink"])
-    return svg.render("Loaf asleep among the stars. Good night, big files.")
-
-
 # ---------------------------------------------------------------------------------------------
 # figures from measured results
 
@@ -472,7 +460,6 @@ def artwork():
     yield f"{OUT_DIR}/windows.svg", download(glyphs)
     for theme in THEMES:
         yield f"{OUT_DIR}/hero-{theme}.svg", hero(glyphs, mascot, theme, results)
-        yield f"{OUT_DIR}/night-{theme}.svg", night_strip(glyphs, mascot, theme)
         yield f"{OUT_DIR}/steps-{theme}.svg", steps(glyphs, mascot, theme)
         yield f"{OUT_DIR}/sizes-{theme}.svg", size_chart(glyphs, results, theme)
         yield f"{OUT_DIR}/cost-{theme}.svg", cost_chart(glyphs, results, theme)

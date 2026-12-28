@@ -7,18 +7,19 @@
 
 <p align="center">
   <strong>Compurr is a free Windows app that packs files and folders into one smaller archive, then proves it can give every byte back.</strong><br>
-  Drop something on Loaf, the cat on your desktop, and get a <code>.purr</code> file. Drop that on Loaf to unpack it.
+  Drop something on Loaf, the cat on your desktop, and get a <code>.purr</code> file. Drop that on Loaf to unpack it.<br>
+  Only Compurr opens <code>.purr</code> files, so whoever you send one to needs it too. (The app is Compurr, the repo is licompress.)
 </p>
 
 <p align="center">
   <a href="https://github.com/jestermaxdelta/licompress/releases/download/v0.1.0/Compurr-0.1.0-windows-x64.zip"><img width="302" src="assets/readme/windows.svg" alt="Download Compurr for Windows x64"></a><br>
-  <sub>Free · Portable · Works offline</sub>
+  <sub>For 64-bit Windows 11. Unzip and run, no installer. Free and open source.</sub>
 </p>
 
 <p align="center">
   <a href="#what-it-does">What it does</a> ·
-  <a href="#results">Results</a> ·
   <a href="#set-it-up">Set it up</a> ·
+  <a href="#results">Results</a> ·
   <a href="#command-line">Command line</a> ·
   <a href="#before-you-rely-on-it">Limits</a> ·
   <a href="https://github.com/jestermaxdelta/licompress/releases/tag/v0.1.0">Release notes &amp; checksum</a>
@@ -26,7 +27,7 @@
 
 ## What it does
 
-A ZIP file runs one method over everything. Compurr looks at what each file really is and uses a method made for it. That is why it can shrink files that are already compressed, such as photos, PDFs and Word documents, and still rebuild them exactly.
+The ZIP that Windows makes uses the same general method for every file. Compurr looks at what each file really is and picks a method made for it. That is why it can shrink files that are already compressed, such as photos, PDFs and Word documents, and still rebuild them exactly.
 
 <p align="center">
   <picture>
@@ -34,19 +35,6 @@ A ZIP file runs one method over everything. Compurr looks at what each file real
     <img src="assets/readme/steps-light.svg" width="838" alt="Four steps. Look at the first bytes of every file. Choose a method for each one. Pack everything into one .purr file. Unpack it again and compare hashes before saving.">
   </picture>
 </p>
-
-| You drop | What Compurr does with it |
-| --- | --- |
-| **JPEG** photos | Recodes the picture data with Lepton. No quality is lost. The same file comes back. |
-| **PNG, Word, Excel, PowerPoint, PDF, ZIP, gzip** | Opens the old compression inside, packs the contents better and keeps the notes needed to rebuild the original. |
-| **WAV** music | Stores the sound as FLAC inside the archive. |
-| **BMP, PPM, PGM** pictures | Predicts each pixel from its neighbours and stores only the misses. |
-| **EXE and DLL** | Rewrites jump addresses so they repeat, then uses LZMA2. |
-| **Text, code and data** | Tries PPMd and LZMA2 on a sample of bigger files and keeps the smaller. |
-| **MP4, MP3, 7z, RAR** and similar | Stores them as they are. There is little left to squeeze. |
-| **The same file twice** | Stores it once. |
-
-Compurr goes by a file's contents, so a wrong extension does not fool it. If a special method saves less than 1 in 100 bytes, the file takes the general route.
 
 ## See it work
 
@@ -58,18 +46,63 @@ Compurr goes by a file's contents, so a wrong extension does not fool it. If a s
   <sub>A real job, recorded from the app. <a href="bench/RESULTS.md#the-sample-folder">14 everyday files</a> went from 16.6 MB to 11.1 MB.</sub>
 </p>
 
-Loaf tells you how a job is going. These are pictures of the running app.
+Loaf shows how a job is going. These are pictures of the running app.
 
-<table>
+<table align="center">
   <tr>
-    <td align="center" width="140"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/idle-dark.png"><img src="assets/readme/captures/idle-light.png" width="112" alt="Loaf sitting and waiting"></picture><br><strong>Waiting</strong><br><sub>Drop something here.</sub></td>
-    <td align="center" width="140"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/working-dark.png"><img src="assets/readme/captures/working-light.png" width="112" alt="Loaf kneading while a dark green ring fills"></picture><br><strong>Packing</strong><br><sub>The dark ring fills.</sub></td>
-    <td align="center" width="140"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/checking-dark.png"><img src="assets/readme/captures/checking-light.png" width="112" alt="Loaf kneading while the light green part of the ring fills"></picture><br><strong>Checking</strong><br><sub>The light ring fills.</sub></td>
-    <td align="center" width="140"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/done-dark.png"><img src="assets/readme/captures/done-light.png" width="112" alt="Loaf happy above a pill that says minus 33 percent"></picture><br><strong>Done</strong><br><sub>33% saved.</sub></td>
-    <td align="center" width="140"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/warning-dark.png"><img src="assets/readme/captures/warning-light.png" width="112" alt="Loaf happy with a yellow exclamation mark"></picture><br><strong>Skipped files</strong><br><sub>Click for the reasons.</sub></td>
-    <td align="center" width="140"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/failed-dark.png"><img src="assets/readme/captures/failed-light.png" width="112" alt="Loaf grey and sad with a red exclamation mark"></picture><br><strong>Failed</strong><br><sub>Nothing is left behind.</sub></td>
+    <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/idle-dark.png"><img src="assets/readme/captures/idle-light.png" width="76" alt="Loaf sitting and waiting"></picture><br><strong>Waiting</strong><br><sub>Drop something here.</sub></td>
+    <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/working-dark.png"><img src="assets/readme/captures/working-light.png" width="76" alt="Loaf kneading while a dark green ring fills"></picture><br><strong>Packing</strong><br><sub>The dark ring fills.</sub></td>
+    <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/checking-dark.png"><img src="assets/readme/captures/checking-light.png" width="76" alt="Loaf kneading while the light green part of the ring fills"></picture><br><strong>Checking</strong><br><sub>The light ring fills.</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/done-dark.png"><img src="assets/readme/captures/done-light.png" width="76" alt="Loaf happy above a pill that says minus 33 percent"></picture><br><strong>Done</strong><br><sub>33% saved.</sub></td>
+    <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/warning-dark.png"><img src="assets/readme/captures/warning-light.png" width="76" alt="Loaf happy with a yellow exclamation mark"></picture><br><strong>Skipped files</strong><br><sub>Click for the reasons.</sub></td>
+    <td align="center" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/captures/failed-dark.png"><img src="assets/readme/captures/failed-light.png" width="76" alt="Loaf grey and sad with a red exclamation mark"></picture><br><strong>Failed</strong><br><sub>Nothing is left behind.</sub></td>
   </tr>
 </table>
+
+## Set it up
+
+You need a 64-bit PC with Windows 11. Windows 10 is untested.
+
+1. **[Download the ZIP](https://github.com/jestermaxdelta/licompress/releases/download/v0.1.0/Compurr-0.1.0-windows-x64.zip)**, right-click it and choose **Extract All**. Put the folder somewhere it can stay.
+2. **Open `compurr.exe`.** The app is unsigned, so Windows may show a warning. To check the download first, run the command below. Loaf then sits down on your desktop.
+3. **Drop files or a folder onto Loaf.** The `.purr` archive appears next to the first item. Your originals stay where they are.
+4. **Click the result** to see the archive in File Explorer.
+5. **Drop the archive onto Loaf** to unpack it. If a name is taken, Compurr adds a number. It does not overwrite your files.
+
+```powershell
+Get-FileHash .\Compurr-0.1.0-windows-x64.zip -Algorithm SHA256
+# cecdbfcc322730fd7657cfab16f359ff97c1fb43e5787dd54425c7334be1846e
+```
+
+Right-click Loaf or the tray icon for everything else.
+
+| I want to | Do this |
+| --- | --- |
+| Go easy on a busy PC | **Mode → Light, fastest** and **Memory budget → 128 MiB** |
+| Stop or pause a job | **Pause** or **Cancel**. Cancelling removes the unfinished archive. |
+| Compress from File Explorer | **Settings → Add to right-click menu** |
+| Unpack with a double-click | **Settings → Open .purr files with Compurr** |
+| Keep only the tray icon | Untick **Pin Loaf on desktop** |
+| Remove Compurr | **Settings → Remove Compurr's settings and shortcuts…**, then delete the folder |
+
+The [guide](GUIDE.md) explains every setting.
+
+## How it treats each kind of file
+
+| You drop | What Compurr does with it |
+| --- | --- |
+| **JPEG** photos | Packs the picture data more tightly. No quality is lost and the same file comes back. |
+| **PNG, Word, Excel, PowerPoint, PDF, ZIP, gzip** | Opens the old compression inside, packs the contents better and rebuilds the exact original later. |
+| **WAV** music | Stores the sound as lossless FLAC. |
+| **BMP, PPM, PGM** pictures | Guesses each pixel from its neighbours and stores only the misses. |
+| **Programs** (EXE, DLL) | Rewrites jump addresses so that they repeat, which packs better. |
+| **Text, code and data** | Tries two methods on a sample of bigger files and keeps the smaller result. |
+| **MP4, MP3, 7z, RAR** and similar | Stores them as they are. There is little left to squeeze. |
+| **The same file twice** | Stores it once. |
+
+It goes by the contents, so a wrong file extension does not fool it.
 
 ## Results
 
@@ -80,7 +113,7 @@ Loaf tells you how a job is going. These are pictures of the running app.
   </picture>
 </p>
 
-Compurr made the smallest archive for 13 of these 14 sets, and beat Windows ZIP on all of them. The gap is widest on files other tools can barely shrink. Word and Excel files kept 64% of their size, against 84% with 7-Zip Ultra and 93% with Windows ZIP. WAV music kept 39%, against 73% and 93%.
+Compurr made the smallest archive for 13 of these 14 sets, and beat Windows ZIP on all of them. The gap is widest on files that other tools barely shrink, such as Word, Excel and WAV.
 
 **Where it does worse:** 7-Zip Ultra packs programs smaller, 24% against 26%. Pictures inside Office files are not repacked, so documents full of photos kept 85%. Video, music and archives that are already packed stay about the same size.
 
@@ -123,34 +156,6 @@ Balanced needs patience for Word and Excel files, because it opens and rebuilds 
 
 <sub>Measured on a Ryzen 5 5600X with Windows 11 while the PC was in normal use, one run each. Every archive was unpacked and compared with the original. <a href="bench/RESULTS.md">All numbers, files and steps to repeat it</a>.</sub>
 
-## Set it up
-
-You need a 64-bit PC with Windows 11. Windows 10 is untested.
-
-1. **[Download the ZIP](https://github.com/jestermaxdelta/licompress/releases/download/v0.1.0/Compurr-0.1.0-windows-x64.zip)**, right-click it and choose **Extract All**. Put the folder somewhere it can stay.
-2. **Open `compurr.exe`.** The app is unsigned, so Windows may show a warning. To check the download first, run the command below. Loaf then sits down on your desktop.
-3. **Drop files or a folder onto Loaf.** The `.purr` archive appears next to the first item. Your originals stay where they are.
-4. **Click the result** to see the archive in File Explorer.
-5. **Drop the archive onto Loaf** to unpack it. If a name is taken, Compurr adds a number. It does not overwrite your files.
-
-```powershell
-Get-FileHash .\Compurr-0.1.0-windows-x64.zip -Algorithm SHA256
-# cecdbfcc322730fd7657cfab16f359ff97c1fb43e5787dd54425c7334be1846e
-```
-
-Right-click Loaf or the tray icon for everything else.
-
-| I want to | Do this |
-| --- | --- |
-| Go easy on a busy PC | **Mode → Light, fastest** and **Memory budget → 128 MiB** |
-| Stop or pause a job | **Pause** or **Cancel**. Cancelling removes the unfinished archive. |
-| Compress from File Explorer | **Settings → Add to right-click menu** |
-| Unpack with a double-click | **Settings → Open .purr files with Compurr** |
-| Keep only the tray icon | Untick **Pin Loaf on desktop** |
-| Remove Compurr | **Settings → Remove Compurr's settings and shortcuts…**, then delete the folder |
-
-The [guide](GUIDE.md) explains every setting.
-
 ## Command line
 
 `purr.exe` in the same folder does the same work without the cat. Open PowerShell there.
@@ -162,7 +167,10 @@ The [guide](GUIDE.md) explains every setting.
 .\purr.exe x -o "C:\Restored" "C:\Data\Photos.purr"   # unpack
 ```
 
-This is what it prints for the sample folder from the recording. The list shows each file, its size and the method it got. Some lines are left out here and the columns are lined up.
+<details>
+<summary><strong>What it prints</strong></summary>
+
+The sample folder from the recording. The list shows each file, its size and the method it got. Some lines are left out and the columns are lined up.
 
 ```text
 PS> .\purr.exe c "X:\Sample folder"
@@ -181,6 +189,8 @@ Sample folder/trailer.mp4     4372373   stored
 ...
 ```
 
+</details>
+
 It also prints JSON, returns [exit codes for scripts](GUIDE.md#command-line) and reads paths from standard input.
 
 ## Before you rely on it
@@ -188,29 +198,12 @@ It also prints JSON, returns [exit codes for scripts](GUIDE.md#command-line) and
 - **Look for skipped files.** Loaf shows a warning when something could not be read. Click it for the reasons.
 - **Keep a separate backup.** Compurr checks the new archive before giving the archive its final name, but it cannot protect against disk damage later. There is no recovery record. `purr x --salvage` can save the undamaged files if the end of the archive survived.
 - **Do not use it to hide things.** The format has no password or encryption.
-- **The other person needs Compurr too.** Only Compurr opens `.purr` files, and only on Windows x64.
 - **Some details are left out.** Links are skipped. Permissions, creation times and alternate data streams are not stored.
 
 ## Build it yourself
 
-You need Rust 1.100 or newer with MSVC, Visual Studio C++ Build Tools and Python 3.12.
-
-```powershell
-git clone https://github.com/jestermaxdelta/licompress.git
-cd licompress
-cargo test --workspace --locked
-python tools/build_release.py
-```
-
-The programs land in `target\release`. Builds with `--no-default-features` leave out the LGPL part and cannot read archives that use the Deflate method. [More about building](GUIDE.md#build-from-source).
+You need Rust 1.100 or newer with MSVC, Visual Studio C++ Build Tools and Python 3.12. The [guide](GUIDE.md#build-from-source) has the commands. Builds with `--no-default-features` leave out the LGPL part and cannot read archives that use the Deflate method.
 
 [Full guide](GUIDE.md) · [All results](bench/RESULTS.md) · [Archive format](docs/FORMAT.md) · [How the code got faster](bench/OPTIMIZATION.md) · [Report an issue](https://github.com/jestermaxdelta/licompress/issues)
 
 Compurr is written in Rust and licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE). See [third-party credits and licences](THIRD-PARTY-LICENSES.md).
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/night-dark.svg">
-    <img src="assets/readme/night-light.svg" width="838" alt="Loaf asleep among the stars. Good night, big files.">
-  </picture>
-</p>
