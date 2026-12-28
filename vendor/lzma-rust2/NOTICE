@@ -5,9 +5,14 @@ Commit 3913b2421ca9f933eb7550ee802375e55dbd05ff
 Published crate SHA-256
 4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5
 
-This copy includes the library sources, README, license and upstream revision.
+This copy includes the library sources, the BCJ2 unit test fixture, README,
+license and upstream revision. The eight BCJ round trips also read wget-*
+fixtures from tests/data in the upstream commit. As in the published crate,
+these binaries are not distributed here.
+
 Compurr uses the published manifest without the redundant homepage, examples,
-tests, benchmark or development dependencies.
+integration tests, benchmark or Criterion. The in-source MicroLZMA tests retain
+their published liblzma development dependency.
 
 Encoder changes by the Compurr contributors on 2026-12-28
 
