@@ -212,6 +212,5 @@ Compurr is written in Rust and licensed under [MIT](LICENSE-MIT) or [Apache 2.0]
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/night-dark.svg">
     <img src="assets/readme/night-light.svg" width="838" alt="Loaf asleep among the stars. Good night, big files.">
-  </picture><br>
-  <strong>If Loaf earned a spot in your tray, give Compurr a star.</strong>
+  </picture>
 </p>
