@@ -150,6 +150,17 @@ pub fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64, effort: Effor
     plan_at(class, src, max_unit_mem, effort)
 }
 
+/// Memory `plan` needs for a file of `len` bytes on top of a worker's own allowance. The caller
+/// must hold it while `plan` runs.
+pub fn plan_mem(class: FileClass, len: u64, max_unit_mem: u64, effort: Effort) -> u64 {
+    #[cfg(feature = "deflate")]
+    if effort == Effort::Full && route_enabled(class) {
+        return deflate::plan_mem(class, len, max_unit_mem);
+    }
+    _ = (class, len, max_unit_mem, effort);
+    0
+}
+
 /// `plan` without the ship-gate switches. Tests reach every route through it.
 #[cfg(test)]
 pub(crate) fn plan_any(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {

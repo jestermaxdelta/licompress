@@ -965,6 +965,11 @@ fn pack(
         let class = compurr_typed::sniff(head, size);
         let mut units = Vec::new();
         if typed_on {
+            let want = compurr_typed::plan_mem(class, size, gate.capacity(), effort);
+            let _permit = match want {
+                0 => None,
+                _ => Some(gate.acquire(want, &|| job.stopped()).ok()?),
+            };
             units = std::panic::catch_unwind(AssertUnwindSafe(|| {
                 compurr_typed::plan(class, &src, gate.capacity(), effort)
             }))

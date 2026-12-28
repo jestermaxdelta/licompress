@@ -440,8 +440,11 @@ pub(crate) fn plan(
         }
         plain
     } else {
-        let cap =
-            if fast { (len * PLAIN_PER_RAW_MAX).min(1 << 20) } else { plain_cap(src, kind, len) };
+        let cap = if fast {
+            (len * PLAIN_PER_RAW_MAX).min(1 << 20)
+        } else {
+            plain_cap(src, kind, len, max_unit_mem)
+        };
         largest_fitting(cap, |p| enc_mem(kind, len, p, p, len), max_unit_mem)
     };
     let enc_mem = enc_mem(kind, len, budget, budget, len);
@@ -452,14 +455,32 @@ pub(crate) fn plan(
     vec![unit(0, len, enc_mem, kind, Vec::new(), budget, room)]
 }
 
-/// A small input can otherwise reserve nearly the entire gate at 32x expansion.
-/// Planning runs before the gate, so leave room in the worker allowance for the
-/// survey tables. The encoder repeats the survey under its own hard limits, since
-/// the source may have changed between planning and encoding.
-fn plain_cap(src: &dyn ReadAt, kind: Kind, len: u64) -> u64 {
+/// Longest gzip or PDF file that planning reads whole. Up to the first bound the read and the
+/// survey tables fit in the allowance every worker has. Past it `plan_mem` asks for the room,
+/// which only a file of at most a quarter of the job's memory gets.
+fn survey_max(kind: Kind, max_unit_mem: u64) -> (u64, u64) {
+    let free = if kind == Kind::Gzip { (2 << 20) - (64 << 10) } else { 1 << 20 };
+    (free, free.max(max_unit_mem / 4))
+}
+
+/// Memory `plan` takes for a file of `len` bytes beyond the allowance of a worker.
+pub(crate) fn plan_mem(class: FileClass, len: u64, max_unit_mem: u64) -> u64 {
+    let kind = match class {
+        FileClass::Gzip => Kind::Gzip,
+        FileClass::Pdf => Kind::Pdf,
+        _ => return 0,
+    };
+    let (free, most) = survey_max(kind, max_unit_mem);
+    if (free + 1..=most.min(UNIT_MAX)).contains(&len) { len } else { 0 }
+}
+
+/// The plain budget of a gzip or PDF file. Without a look at its streams a file would reserve
+/// 32 times its size, which is nearly the entire gate, and files would be packed one by one.
+/// The encoder repeats the survey under its own hard limits, since the source may have changed
+/// between planning and encoding.
+fn plain_cap(src: &dyn ReadAt, kind: Kind, len: u64, max_unit_mem: u64) -> u64 {
     let cap = len * PLAIN_PER_RAW_MAX;
-    let limit = if kind == Kind::Gzip { (2 << 20) - (64 << 10) } else { 1 << 20 };
-    if len > limit {
+    if len > survey_max(kind, max_unit_mem).1 {
         return cap;
     }
     let Some(raw) = read(src, 0, len as usize) else { return cap };
@@ -470,20 +491,31 @@ fn plain_cap(src: &dyn ReadAt, kind: Kind, len: u64) -> u64 {
             && let Some(s) = survey(&raw[start..], cap, u64::MAX)
             && start + s.deflate + 8 == raw.len()
             && s.plain > 0
-            && analyse_need(&s) <= analyse_mem(kind, s.plain, len)
         {
-            return s.plain.min(cap);
+            return s.plain.max(budget_holding(kind, len, cap, analyse_want(&s)));
         }
         return cap;
     }
-    let mut plain = 0;
+    let (mut plain, mut want) = (0, 0);
     visit_pdf(&raw, |start| {
         let s = survey(&raw[start..], cap.saturating_sub(plain), u64::MAX)?;
         plain += s.plain;
+        want = want.max(analyse_want(&s));
         Some(s.deflate)
     });
     // Enough room for a stream of literals: tokens_room holds half the budget.
-    cap.min(2 * plain.max(len))
+    cap.min(2 * plain.max(len)).max(budget_holding(kind, len, cap, want))
+}
+
+/// What a surveyed stream takes with every second token predicted wrong. A gzip file of X-ray
+/// pixels that Python wrote needs that room; one of text needs next to none of it.
+fn analyse_want(s: &Survey) -> u64 {
+    analyse_need(s) + ANALYSE_PER_CORRECTION * (s.tokens / 2)
+}
+
+/// The least plain budget up to `cap` whose estimate holds an analysis of `want` bytes.
+fn budget_holding(kind: Kind, len: u64, cap: u64, want: u64) -> u64 {
+    cap.min(largest_fitting(cap, |p| analyse_mem(kind, p, len), want) + 1)
 }
 
 fn unit(
@@ -1745,7 +1777,7 @@ mod tests {
 
     #[test]
     fn planning_bounds_expansion_without_trusting_gzip_trailers() {
-        let cap = |data: &[u8]| plain_cap(&SliceSource(data), Kind::Gzip, data.len() as u64);
+        let cap = |data: &[u8]| plain_cap(&SliceSource(data), Kind::Gzip, data.len() as u64, 0);
         let mut single = fixture("gz_named.gz");
         let trailer = single.len() - 4;
         let plain = u64::from(u32le(&single, trailer).unwrap());
@@ -1757,7 +1789,30 @@ mod tests {
         assert_eq!(cap(&multi), multi.len() as u64 * PLAIN_PER_RAW_MAX);
         let pdf = fixture("pdf_flate.pdf");
         let len = pdf.len() as u64;
-        assert!(plain_cap(&SliceSource(&pdf), Kind::Pdf, len) < len * PLAIN_PER_RAW_MAX);
+        assert!(plain_cap(&SliceSource(&pdf), Kind::Pdf, len, 0) < len * PLAIN_PER_RAW_MAX);
+    }
+
+    /// Large files are read whole only with room for it, and then reserve what they need instead
+    /// of 32 times their size.
+    #[test]
+    fn large_files_are_surveyed_when_there_is_room() {
+        const LEN: u64 = 5 << 20;
+        let plain: Vec<u8> =
+            (0..LEN as u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8 % 144).collect();
+        let file = gzip_of(&fixed_literals(&plain));
+        let len = file.len() as u64;
+        assert_eq!(plan_mem(FileClass::Gzip, len, 16 << 20), 0);
+        assert_eq!(plan_mem(FileClass::Gzip, len, 256 << 20), len);
+        assert_eq!(plan_mem(FileClass::Gzip, 1 << 20, 256 << 20), 0);
+        assert_eq!(plan_mem(FileClass::Pdf, 3 << 19, 256 << 20), 3 << 19);
+        assert_eq!(plan_mem(FileClass::Zip, len, 256 << 20), 0);
+        let cap = |room| plain_cap(&SliceSource(&file), Kind::Gzip, len, room);
+        assert_eq!(cap(16 << 20), len * PLAIN_PER_RAW_MAX);
+        // Every byte is a literal, the kind of stream that needs the most.
+        assert!((2 * LEN..4 * LEN).contains(&cap(256 << 20)), "{}", cap(256 << 20));
+        let units = plan_any(FileClass::Gzip, &SliceSource(&file), 1 << 30);
+        assert_eq!(units.len(), 1);
+        assert!(units[0].enc_mem < 256 << 20, "{}", units[0].enc_mem);
     }
 
     #[test]
