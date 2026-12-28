@@ -21,7 +21,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Column of the published file -> (tool, preset)
-TOOLS = {"balanced": ("compurr", "balanced"), "light": ("compurr", "light"), "zip": ("wintar", "zip"),
+TOOLS = {"balanced": ("compurr", "balanced"), "fast": ("compurr", "fast"), "zip": ("wintar", "zip"),
          "7z": ("7zip", "mx5"), "7z-ultra": ("7zip", "mx9")}
 TRAY = ("sample_s", "private_bytes", "working_set_bytes", "cpu_seconds", "redraws_during_sample",
         "timer_arms_during_sample", "io_write_bytes", "network_imports", "threads", "attempts")
@@ -55,7 +55,7 @@ def sample(folder, purr):
     size = {n: os.path.getsize(os.path.join(folder, n)) for n in before}
     out = {"files": len(before), "bytes": sum(size.values()), "packed": {}}
     with tempfile.TemporaryDirectory() as tmp:
-        for column, options in (("balanced", []), ("light", ["--light"])):
+        for column, options in (("balanced", ["--balanced"]), ("fast", [])):
             archive = os.path.join(tmp, column + ".purr")
             subprocess.run([purr, "c", *options, "-o", archive, folder], check=True, capture_output=True)
             back = os.path.join(tmp, column)

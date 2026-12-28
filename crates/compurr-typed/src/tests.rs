@@ -544,11 +544,11 @@ fn switches_gate_public_plan() {
 }
 
 #[test]
-fn fast_keeps_audio_and_small_photos_and_leaves_rasters_and_pdf_generic() {
+fn fast_keeps_audio_pictures_and_small_photos_and_leaves_pdf_generic() {
     for (name, class, enabled) in [
         ("jpeg_baseline.jpg", FileClass::Jpeg, routes::JPEG),
         ("wav_s16_stereo.wav", FileClass::Wav, routes::PCM),
-        ("bmp_24.bmp", FileClass::Raster, false),
+        ("bmp_24.bmp", FileClass::Raster, routes::PIXELS),
         ("pdf_flate.pdf", FileClass::Pdf, false),
     ] {
         let data = fixture(name);

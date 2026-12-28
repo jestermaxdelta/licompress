@@ -47,7 +47,7 @@ def make_doc():
     results = [
         row("compurr", "silesia", "balanced", 44_900_000, SIL, 30.0, 7.0, 251_000_000, "verify",
             routes=[{"route": "generic", "files": 12, "bytes_in": SIL, "bytes_out": 44_900_000}], typed_unit_max_ms=4200),
-        row("compurr", "silesia", "light", 66_800_000, SIL, 2.0, 1.0, 96_000_000, "verify"),
+        row("compurr", "silesia", "fast", 66_800_000, SIL, 2.0, 1.0, 96_000_000, "verify"),
         row("compurr", "silesia", "balanced", 44_900_000, SIL, 0.1, 0.1, 1_000_000, "noverify"),
         row("compurr", "silesia", "balanced", 44_900_000, SIL, 30.0, 7.0, 251_000_000, "notyped"),
         row("compurr", "silesia", "balanced", 44_100_000, SIL, 31.0, 7.5, 900_000_000, "budget1g",
@@ -277,7 +277,7 @@ class LossesTest(unittest.TestCase):
         self.assertEqual(L[("Silesia", "Compress time", "Balanced")][3:], ["0.50 s", "zstd 1.6.0 -3"])
         self.assertEqual(L[("Silesia", "Extract time", "Balanced")][2:], ["Balanced: 7.0 s", "0.30 s", "zstd 1.6.0 -3"])
         self.assertEqual(L[("Silesia", "Peak memory", "Balanced")][3:], ["9 MB", "zstd 1.6.0 -3, 1 thread"])
-        self.assertEqual(L[("Silesia", "Compressed size", "Light")][3:], ["45.8 MB", "7-Zip 26.06 -mx9 -m0=PPMd"])
+        self.assertEqual(L[("Silesia", "Compressed size", "Fast")][3:], ["45.8 MB", "7-Zip 26.06 -mx9 -m0=PPMd"])
         self.assertEqual(L[("Versions folder", "Compressed size", "Balanced")][2:],
                          ["Balanced: 43.0 MB", "29.0 MB", "xz 5.8.4 -9e"])
         self.assertNotIn(("Photos", "Compressed size", "Balanced"), L)
@@ -293,12 +293,12 @@ class LossesTest(unittest.TestCase):
             if r["corpus"] == "silesia" and r["tool"] == "zstd":
                 r["compress"]["noisy"] = True
         L = self.losses(doc)
-        self.assertEqual(L[("Silesia", "Compress time", "Light")][4], "7-Zip 26.06 -mx9 -m0=PPMd") if \
-            ("Silesia", "Compress time", "Light") in L else None
+        self.assertEqual(L[("Silesia", "Compress time", "Fast")][4], "7-Zip 26.06 -mx9 -m0=PPMd") if \
+            ("Silesia", "Compress time", "Fast") in L else None
         self.assertNotEqual(L[("Silesia", "Compress time", "Balanced")][4], "zstd 1.6.0 -3")
         doc = make_doc()
-        report.find(doc, "compurr", "silesia", "light", "verify")["decompress"]["noisy"] = True
-        self.assertNotIn(("Silesia", "Extract time", "Light"), self.losses(doc))
+        report.find(doc, "compurr", "silesia", "fast", "verify")["decompress"]["noisy"] = True
+        self.assertNotIn(("Silesia", "Extract time", "Fast"), self.losses(doc))
 
     def test_failed_compurr_row_is_a_loss(self):
         doc = make_doc()
@@ -331,11 +331,11 @@ class GatesTest(unittest.TestCase):
     def test_budget_and_extract_gates(self):
         s = report.build(make_doc())
         self.assertEqual(gate_of(s, "silesia_extract_balanced")["result"], "pass")
-        self.assertEqual(gate_of(s, "silesia_extract_light")["result"], "pass")
+        self.assertEqual(gate_of(s, "silesia_extract_fast")["result"], "pass")
         g = gate_of(s, "silesia_speed_balanced")  # 7.1 MB/s: under the 8 MB/s target, over the 4 MB/s gate
         self.assertEqual((g["result"], g["target_met"], g["value"], g["target"], g["gate"]),
                          ("pass", False, "7.1 MB/s", "8.0 MB/s", "4.0 MB/s"))
-        self.assertEqual((gate_of(s, "silesia_speed_light")["result"], gate_of(s, "silesia_speed_light")["target_met"]),
+        self.assertEqual((gate_of(s, "silesia_speed_fast")["result"], gate_of(s, "silesia_speed_fast")["target_met"]),
                          ("pass", True))
         self.assertEqual(gate_of(s, "silesia_ratio")["result"], "pass")
         g = gate_of(s, "compurr_exe_size")
@@ -348,7 +348,7 @@ class GatesTest(unittest.TestCase):
         self.assertEqual(gate_of(s, "route_deflate_office")["result"], "not measured")
         doc = make_doc()
         report.find(doc, "compurr", "silesia", "balanced", "verify")["decompress"]["wall_s_median"] = 30.0
-        report.find(doc, "compurr", "silesia", "light", "verify")["decompress"]["wall_s_median"] = 1.5
+        report.find(doc, "compurr", "silesia", "fast", "verify")["decompress"]["wall_s_median"] = 1.5
         for r in doc["results"]:
             if r["tool"] == "compurr":
                 r["decompress"]["peak_commit_bytes"] = 300 * 2 ** 20
@@ -356,7 +356,7 @@ class GatesTest(unittest.TestCase):
         doc["build"]["purr_exe_bytes"] = 3_121_664
         s = report.build(doc)
         self.assertEqual(gate_of(s, "silesia_extract_balanced")["result"], "fail")
-        self.assertEqual((gate_of(s, "silesia_extract_light")["result"], gate_of(s, "silesia_extract_light")["target_met"]),
+        self.assertEqual((gate_of(s, "silesia_extract_fast")["result"], gate_of(s, "silesia_extract_fast")["target_met"]),
                          ("pass", False))
         self.assertEqual(gate_of(s, "job_memory_extract_same_budget")["result"], "not measured")  # over 256, need unknown
         self.assertEqual(gate_of(s, "startup")["result"], "not measured")
@@ -563,11 +563,11 @@ class ProvisionalRuleTest(unittest.TestCase):
 
     def test_a_noisy_compurr_verify_timing_makes_it_provisional(self):
         doc = self.release()
-        noisy_side(doc, "compurr", "silesia", "light", "verify", "compress")
+        noisy_side(doc, "compurr", "silesia", "fast", "verify", "compress")
         s = report.build(doc)
         self.assertEqual((s["provisional"], s["noisy_timings"]), (True, 1))
         self.assertEqual(s["provisional_why"], "1 of 9 timings that a stat or gate reads are noisy or not quiet "
-                                               "(first: Silesia, Light, compress: not quiet (machine 61% busy "
+                                               "(first: Silesia, Fast, compress: not quiet (machine 61% busy "
                                                "before the timing))")
         self.assertEqual(report.validate(s), [])
 

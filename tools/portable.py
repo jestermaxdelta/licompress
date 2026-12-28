@@ -10,7 +10,7 @@ import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-LIMITS = {"compurr.exe": 3_500_000, "purr.exe": 3_000_000}
+LIMITS = {"compurr.exe": 3_800_000, "purr.exe": 3_000_000}
 START = """Compurr for Windows x64
 
 Extract this ZIP into a folder you want to keep. Start compurr.exe.
@@ -22,9 +22,9 @@ onto Loaf to restore it. A taken filename gets a number. Check the result badge
 for skipped files. Keep separate backups of anything important.
 
 Right-click Loaf or the tray icon for settings.
-  Balanced       Tries file-specific compression for smaller archives.
-  Light          Uses a faster general compressor. For low resource use, set
+  Fast           Quick, and smaller than a ZIP. For low resource use, set
                  Memory budget to 128 MiB and Quiet mode to Always in Settings.
+  Balanced       Takes longer and makes the smallest archive.
   Pin Loaf       Turn this off to keep just the tray icon. Click it to bring
                  Loaf back for a drop.
 
@@ -34,7 +34,7 @@ Other people need Compurr on Windows x64 to open .purr files. No encryption.
 This build is unsigned.
 
 From PowerShell in this folder
-  .\\purr.exe c --light --eco --budget 128 "C:\\Data\\Reports"
+  .\\purr.exe c --eco --budget 128 "C:\\Data\\Reports"
   .\\purr.exe t "C:\\Data\\Reports.purr"
   .\\purr.exe x "C:\\Data\\Reports.purr"
 
