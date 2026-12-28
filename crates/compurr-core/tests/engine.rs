@@ -978,11 +978,12 @@ fn pause_holds_progress_and_resume_finishes() {
     });
 }
 
-/// CONTRACTS 7, "Chunk sizes": an LZMA2 chunk of the generic lane holds at most 16 MiB, PPMd7 and
-/// zstd chunks up to 64 MiB, and the cut reads sizes and the codec only, never the worker count.
+/// CONTRACTS 7, "Chunk sizes": an LZMA2 chunk of the generic lane holds at most 8 MiB, a PPMd7 or
+/// zstd chunk of a big file 16 MiB, and the cut reads sizes and the codec only, never the worker count.
 #[test]
-fn big_files_are_cut_at_16_mib() {
+fn big_files_are_cut_by_codec() {
     use format::Codec;
+    const LZMA2_CUT: u64 = 8 << 20;
     const CUT: u64 = 16 << 20;
     const EXE_LEN: usize = (17 << 20) + 12_345;
     const TXT_LEN: usize = 17 << 20;
@@ -1031,20 +1032,20 @@ fn big_files_are_cut_at_16_mib() {
     let (one, _) = pack(Profile::Balanced, 1);
     for c in &one.chunks {
         if matches!(c.codec, Codec::Lzma2 { .. }) {
-            assert!(c.dec_len <= CUT, "an LZMA2 chunk of {} bytes", c.dec_len);
+            assert!(c.dec_len <= LZMA2_CUT, "an LZMA2 chunk of {} bytes", c.dec_len);
         }
     }
-    // The executable: 16 MiB in one LZMA2 chunk, the rest in the next.
+    // The executable: two full LZMA2 chunks and the rest in a third.
     let exe_at = places(&one, "big.exe");
     assert_eq!(
         exe_at.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(),
-        [(0, CUT), (CUT, EXE_LEN as u64 - CUT)]
+        [(0, LZMA2_CUT), (LZMA2_CUT, LZMA2_CUT), (CUT, EXE_LEN as u64 - CUT)]
     );
-    assert_ne!(exe_at[0].2, exe_at[1].2, "one chunk per piece");
+    assert!(exe_at.windows(2).all(|w| w[0].2 != w[1].2), "one chunk per piece");
     for p in &exe_at {
         assert!(matches!(one.chunks[p.2].codec, Codec::Lzma2 { .. }));
     }
-    // The text is cut at the same size, into PPMd7 chunks.
+    // The text is cut at 16 MiB, into PPMd7 chunks.
     let txt_at = places(&one, "big.txt");
     assert_eq!(
         txt_at.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(),
@@ -1063,7 +1064,7 @@ fn big_files_are_cut_at_16_mib() {
     let x = extract(&archive, &Dest::Dir(t.join("x")), &Options::default(), &ctl).unwrap();
     assert_same_tree(&src, &x.output);
 
-    // Fast: zstd chunks of the same size, and the same again with more workers.
+    // Fast: zstd chunks of at most 16 MiB, and the same again with more workers.
     let (fast, archive) = pack(Profile::Fast, 1);
     assert!(fast.chunks.iter().all(|c| matches!(c.codec, Codec::Zstd { .. }) && c.dec_len <= CUT));
     assert_eq!(table(&fast), table(&pack(Profile::Fast, 4).0));
