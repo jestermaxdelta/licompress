@@ -259,6 +259,7 @@ pub(crate) struct Hint {
     /// ZIP members: (offset in the unit, deflate length, stated plain length).
     streams: Vec<(u64, u64, u64)>,
     /// Most plain bytes the unit may inflate, in total and for any one stream.
+    /// Zero selects a literal-only pack for a highly compressed PNG.
     plain_budget: u64,
     /// What the unit's estimate holds for analysing one stream (`analyse_mem`).
     analyse_room: u64,
@@ -422,6 +423,15 @@ pub(crate) fn plan(
         let Some(plain) = png_plain_len(src) else {
             return Vec::new();
         };
+        // A small screenshot can expand to many MiB of mostly identical pixels.
+        // Try its compressed bytes directly, without expanding or predicting the IDATs.
+        if fast && len < 256 << 10 && plain > PLAIN_PER_RAW_MAX * len {
+            let mem = enc_mem(kind, len, 0, 0, len);
+            if mem > max_unit_mem {
+                return Vec::new();
+            }
+            return vec![unit(0, len, mem, kind, Vec::new(), 0, 0)];
+        }
         // Avoid both tiny images dominated by setup and large, highly expanded pixel data.
         if fast && (!(256 << 10..=1 << 20).contains(&len) || plain > 1280 << 10) {
             return Vec::new();
@@ -1442,12 +1452,30 @@ fn code_pack(pack: &Pack, raw: &[u8], effort: Effort) -> Option<Encoded> {
     Some(Encoded { blob, dec_mem })
 }
 
+/// A v1 pack with one LITERAL part. Write its headers and the original bytes straight
+/// to LZMA2 so no second copy of the image or inflated pixel buffer is needed.
+fn literal_pack(raw: &[u8]) -> Option<Encoded> {
+    let mut head = vec![1, LITERAL];
+    varint::put(&mut head, raw.len() as u64);
+    let pack_len = (head.len() + raw.len()) as u64;
+    let dict = lzma_log2(pack_len);
+    let mut prefix = vec![PACK_VERSION, CODEC_LZMA2, dict];
+    varint::put(&mut prefix, pack_len);
+    let blob = lzma2_encode(&[&head, raw], pack_lzma(dict, true), &prefix, pay_cap(raw.len()))?;
+    let body = body_dec_mem(CODEC_LZMA2, dict);
+    let dec_mem = dec_mem(blob.len() as u64, pack_len, body, raw.len() as u64, 0);
+    Some(Encoded { blob, dec_mem })
+}
+
 pub(crate) fn encode(
     unit: &Unit,
     raw: &[u8],
     effort: Effort,
     verified_later: bool,
 ) -> Option<Encoded> {
+    if unit.hint.deflate.as_ref()?.plain_budget == 0 {
+        return literal_pack(raw);
+    }
     code_pack(&build_pack(unit, raw, verified_later)?, raw, effort)
 }
 
@@ -2069,6 +2097,31 @@ mod tests {
         assert!(units[0].len <= ZIP_GROUP_MAX);
         assert!(units[2].len > ZIP_GROUP_MAX);
         assert_eq!(units[2].offset + units[2].len, zip.len() as u64);
+    }
+
+    #[test]
+    fn fast_literal_png_never_allocates_the_advertised_image() {
+        let mut data = fixture("png_idat_split.png");
+        // Large dimensions are a hint only. Preserve even a wrong header CRC.
+        data[16..20].copy_from_slice(&2048u32.to_be_bytes());
+        data[20..24].copy_from_slice(&2048u32.to_be_bytes());
+        data.resize(128 << 10, 0);
+        let src = SliceSource(&data);
+        let units = plan(FileClass::Png, &src, 32 << 20, Effort::Fast);
+        let [unit] = &units[..] else { panic!("expected a literal PNG unit") };
+        assert_eq!(unit.hint.deflate.as_ref().unwrap().plain_budget, 0);
+        assert!(plan(FileClass::Png, &src, unit.enc_mem - 1, Effort::Fast).is_empty());
+        let (enc, peak) = peak_of(|| crate::encode(unit, &data, Effort::Fast, false));
+        let enc = enc.unwrap();
+        assert!(peak + unit.len <= unit.enc_mem);
+        assert_eq!(enc.blob[1], CODEC_LZMA2);
+        let mut restored = Vec::new();
+        let (result, peak) = peak_of(|| {
+            crate::decode(unit.transform, &enc.blob, unit.len, enc.dec_mem, &mut restored)
+        });
+        result.unwrap();
+        assert!(peak + enc.blob.len() as u64 <= enc.dec_mem);
+        assert_eq!(restored, data);
     }
 
     #[test]
