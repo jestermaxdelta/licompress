@@ -543,6 +543,23 @@ fn switches_gate_public_plan() {
     }
 }
 
+#[test]
+fn fast_keeps_audio_and_small_photos_and_leaves_rasters_and_pdf_generic() {
+    for (name, class, enabled) in [
+        ("jpeg_baseline.jpg", FileClass::Jpeg, routes::JPEG),
+        ("wav_s16_stereo.wav", FileClass::Wav, routes::PCM),
+        ("bmp_24.bmp", FileClass::Raster, false),
+        ("pdf_flate.pdf", FileClass::Pdf, false),
+    ] {
+        let data = fixture(name);
+        let units = plan(class, &SliceSource(&data), 200 << 20, Effort::Fast);
+        assert_eq!(!units.is_empty(), enabled, "{name}");
+    }
+    let mut jpeg = fixture("jpeg_baseline.jpg");
+    jpeg.resize((32 << 10) + 1, 0);
+    assert!(plan(FileClass::Jpeg, &SliceSource(&jpeg), u64::MAX, Effort::Fast).is_empty());
+}
+
 /// No unit needs more than `max_unit_mem`: a unit that would is left out.
 #[test]
 fn plans_stay_under_max_unit_mem() {

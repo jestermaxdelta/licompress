@@ -6,7 +6,7 @@ use std::io::{self, Cursor, Write};
 use lepton_jpeg::{EnabledFeatures, SingleThreadPool, decode_lepton, encode_lepton};
 
 use crate::body::{Bounded, pay_cap};
-use crate::{Encoded, Hint, ReadAt, SliceSource, Transform, TypedError, UNIT_MAX, Unit};
+use crate::{Effort, Encoded, Hint, ReadAt, SliceSource, Transform, TypedError, UNIT_MAX, Unit};
 
 /// Smaller JPEGs are not worth a Lepton header.
 const MIN_LEN: u64 = 512;
@@ -148,14 +148,18 @@ fn frame_from_sof(sof: &[u8], progressive: bool) -> Option<Frame> {
     Some(Frame { blocks, progressive })
 }
 
-pub(crate) fn plan(src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {
+pub(crate) fn plan(src: &dyn ReadAt, max_unit_mem: u64, effort: Effort) -> Vec<Unit> {
     let len = src.len();
-    if !(MIN_LEN..=UNIT_MAX).contains(&len) {
+    if !(MIN_LEN..=UNIT_MAX).contains(&len) || (effort == Effort::Fast && len > 32 << 10) {
         return Vec::new();
     }
     let Some(frame) = read_frame(src) else {
         return Vec::new();
     };
+    // A small file can still hold many coefficient blocks. Bound both costs in Fast.
+    if effort == Effort::Fast && frame.coef_bytes() > 1 << 20 {
+        return Vec::new();
+    }
     let enc_mem = enc_mem(len, frame);
     // Lepton itself refuses a coefficient store over its 512 MiB default.
     if enc_mem > max_unit_mem || frame.coef_bytes() > features().max_jpeg_coefficient_bytes {

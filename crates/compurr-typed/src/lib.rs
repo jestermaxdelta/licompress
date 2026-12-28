@@ -143,20 +143,26 @@ pub enum Effort {
 /// Finds the typed units of one file. Units are sorted by offset and do not overlap; bytes outside
 /// every unit take the generic lane. Returns an empty Vec when the class has no typed route, the
 /// file is malformed, a read fails, or a unit would need more than `max_unit_mem` bytes.
-pub fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64, _effort: Effort) -> Vec<Unit> {
+pub fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64, effort: Effort) -> Vec<Unit> {
     if !route_enabled(class) {
         return Vec::new();
     }
-    plan_any(class, src, max_unit_mem)
+    plan_at(class, src, max_unit_mem, effort)
 }
 
 /// `plan` without the ship-gate switches. Tests reach every route through it.
+#[cfg(test)]
 pub(crate) fn plan_any(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {
+    plan_at(class, src, max_unit_mem, Effort::Full)
+}
+
+fn plan_at(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64, effort: Effort) -> Vec<Unit> {
     match class {
-        FileClass::Jpeg => jpeg::plan(src, max_unit_mem),
+        FileClass::Jpeg => jpeg::plan(src, max_unit_mem, effort),
+        FileClass::Raster | FileClass::Pdf if effort == Effort::Fast => Vec::new(),
         #[cfg(feature = "deflate")]
         FileClass::Png | FileClass::Zip | FileClass::Gzip | FileClass::Pdf => {
-            deflate::plan(class, src, max_unit_mem)
+            deflate::plan(class, src, max_unit_mem, effort)
         }
         FileClass::Wav => pcm::plan(src, max_unit_mem),
         FileClass::Raster => pixels::plan(src, max_unit_mem),
@@ -179,18 +185,18 @@ pub struct Encoded {
 ///
 /// Set `verified_later` only when the caller decodes and hashes the stored blob before
 /// publication. In that case the encoder may omit its own reconstruction check.
-pub fn encode(unit: &Unit, raw: &[u8], _effort: Effort, verified_later: bool) -> Option<Encoded> {
+pub fn encode(unit: &Unit, raw: &[u8], effort: Effort, verified_later: bool) -> Option<Encoded> {
     if raw.len() as u64 != unit.len {
         return None;
     }
     #[cfg(not(feature = "deflate"))]
-    let _ = verified_later;
+    let _ = (effort, verified_later);
     let enc = match unit.transform {
         #[cfg(feature = "fault-injection")]
         Transform::Test => return fault::encode(raw),
         Transform::JpegLepton => jpeg::encode(raw)?,
         #[cfg(feature = "deflate")]
-        Transform::DeflatePack => deflate::encode(unit, raw, verified_later)?,
+        Transform::DeflatePack => deflate::encode(unit, raw, effort, verified_later)?,
         Transform::PcmFlac => pcm::encode(unit, raw)?,
         Transform::Pixels => pixels::encode(unit, raw)?,
         _ => return None,
