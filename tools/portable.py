@@ -60,7 +60,8 @@ def files(bin_dir):
     for name in ("Cargo.toml", "Cargo.lock", "rustfmt.toml", ".cargo/config.toml", "tools/build_release.py",
                  "assets/win/compurr.ico", "docs/agents/typed/preflate-rs-0.7.6-bounded-recreate.patch"):
         yield "source/" + name, (ROOT / name).read_bytes()
-    for folder in ("crates", "vendor/preflate-rs"):
+    patches = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["patch"]["crates-io"]
+    for folder in ("crates", *sorted(p["path"] for p in patches.values())):
         for p in sorted((ROOT / folder).rglob("*")):
             if p.is_file() and (p.suffix in {".rs", ".toml", ".manifest", ".rc", ".jpg", ".md", ".txt"}
                                 or p.name in {"LICENSE", "NOTICE"}):
