@@ -81,6 +81,9 @@ const DEFLATE: u8 = 1;
 const CHUNKED: u8 = 2;
 /// A gap of literal bytes longer than this between two ZIP members closes the unit.
 const GAP_MAX: u64 = 1 << 20;
+/// Group smaller ZIP members into independently scheduled units. An individual
+/// member may still be larger, up to UNIT_MAX and the job's memory limit.
+const ZIP_GROUP_MAX: u64 = 4 << 20;
 /// Files and members smaller than this are left to the generic lane.
 const MIN_LEN: u64 = 64;
 /// gzip and PDF do not state their inflated size; the plain budget is at most this many times the
@@ -700,7 +703,7 @@ fn zip_members(src: &dyn ReadAt) -> Vec<Member> {
     members
 }
 
-/// ZIP units: runs of members, cut at `UNIT_MAX`, at gaps over `GAP_MAX` and where the memory
+/// ZIP units: runs of members, cut at `ZIP_GROUP_MAX`, at large gaps and where the memory
 /// estimate would pass `max_unit_mem`. A member that does not fit alone is left to the generic
 /// lane.
 fn plan_zip(src: &dyn ReadAt, max_unit_mem: u64, effort: Effort) -> Vec<Unit> {
@@ -739,7 +742,7 @@ fn plan_zip(src: &dyn ReadAt, max_unit_mem: u64, effort: Effort) -> Vec<Unit> {
             let len = m.0 + m.1 - first.0;
             if m.0 - (last.0 + last.1) > gap
                 || (fast && plain + m.2 > 4 << 20)
-                || len > UNIT_MAX
+                || len > ZIP_GROUP_MAX
                 || enc_mem(len, plain + m.2, plain_max.max(m.2), deflate_max.max(m.1))
                     > max_unit_mem
             {
@@ -2050,6 +2053,22 @@ mod tests {
         z.extend(deflate);
         z.extend([0; 8]);
         z
+    }
+
+    #[test]
+    fn zip_group_cuts_are_between_whole_members() {
+        let size = 1 << 20;
+        let member = zip_of(&fixed_literals(&vec![0; size]), size);
+        let mut zip = member.repeat(4);
+        let large = zip_of(&fixed_literals(&vec![0; 4 * size]), 4 * size);
+        zip.extend(&large);
+        let units = plan_zip(&SliceSource(&zip), u64::MAX, Effort::Full);
+        let counts: Vec<_> =
+            units.iter().map(|u| u.hint.deflate.as_ref().unwrap().streams.len()).collect();
+        assert_eq!(counts, [3, 1, 1]);
+        assert!(units[0].len <= ZIP_GROUP_MAX);
+        assert!(units[2].len > ZIP_GROUP_MAX);
+        assert_eq!(units[2].offset + units[2].len, zip.len() as u64);
     }
 
     #[test]
