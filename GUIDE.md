@@ -37,7 +37,7 @@ A numbered name in a warning means the item was stored under that name. Save vir
 
 ## Modes and memory
 
-**Fast** is the default. It uses the methods in the [README table](README.md#what-it-does) at settings that finish quickly, with Zstandard for programs and most data. **Balanced** spends more time for the smallest archive. Both store identical files once and both check the archive.
+**Fast** is the default. It uses the methods in the [README table](README.md#how-it-treats-each-kind-of-file) at settings that finish quickly, with Zstandard for programs and most data. **Balanced** spends more time for the smallest archive. Both store identical files once and both check the archive.
 
 On a busy PC, combine **Memory budget → 128 MiB** and **Quiet mode → Always**. Without quiet mode, a job uses all but one of your logical processors at normal priority. The worker process exits when the job finishes.
 
