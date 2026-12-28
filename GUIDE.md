@@ -37,7 +37,7 @@ A numbered name in a warning means the item was stored under that name. Save vir
 
 ## Modes and memory
 
-**Balanced** uses the methods in the [README table](README.md#what-it-does). **Light** uses Zstandard for everything that is not already compressed. Both store identical files once and both check the archive.
+**Balanced** uses the methods in the [README table](README.md#how-it-treats-each-kind-of-file). **Light** uses Zstandard for everything that is not already compressed. Both store identical files once and both check the archive.
 
 On a busy PC, combine **Light**, **Memory budget → 128 MiB** and **Quiet mode → Always**. Compression threads always run below normal priority. The worker process exits when the job finishes.
 

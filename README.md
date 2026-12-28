@@ -91,6 +91,8 @@ The [guide](GUIDE.md) explains every setting.
 
 ## How it treats each kind of file
 
+This is what **Balanced** does, the mode you start with. **Light** uses one fast method for everything that is not already compressed.
+
 | You drop | What Compurr does with it |
 | --- | --- |
 | **JPEG** photos | Packs the picture data more tightly. No quality is lost and the same file comes back. |
@@ -102,7 +104,7 @@ The [guide](GUIDE.md) explains every setting.
 | **MP4, MP3, 7z, RAR** and similar | Stores them as they are. There is little left to squeeze. |
 | **The same file twice** | Stores it once. |
 
-It goes by the contents, so a wrong file extension does not fool it.
+It goes by the contents, so a wrong file extension does not fool it. When a special method saves too little, the file is packed the ordinary way.
 
 ## Results
 
