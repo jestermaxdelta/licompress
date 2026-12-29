@@ -212,7 +212,7 @@ fn usage_errors_exit_2() {
     for args in [
         vec![],
         vec!["z", "a"],
-        vec!["c", "--fast", "a"],
+        vec!["c", "--quick", "a"],
         vec!["c"],
         vec!["c", "--budget"],
         vec!["c", "--budget", "lots", "a"],
@@ -288,7 +288,7 @@ fn json_lines_have_the_section_8_3_shape() {
     let dest = t.join("out");
     let (code, out, _) = purr(
         &[
-            os(&["c", "--json", "--light", "--threads", "2", "--budget", "300", "-o"]),
+            os(&["c", "--json", "--fast", "--threads", "2", "--budget", "300", "-o"]),
             vec![p(&t.join("a.purr")), p(&src)],
         ]
         .concat(),
@@ -304,11 +304,11 @@ fn json_lines_have_the_section_8_3_shape() {
         "\"pack_ms\":",
         "\"verify_ms\":",
         "\"elapsed_ms\":",
-        // Light runs no typed unit.
+        // Text has no typed unit.
         ",\"typed_unit_max_ms\":0,",
         "\"peak_commit_bytes\":",
         &format!("\"version\":\"{}\"", env!("CARGO_PKG_VERSION")),
-        "\"options\":{\"profile\":\"light\",\"budget_mib\":300,\"threads\":2,\"eco\":false,\"verify\":true,\"typed\":true}",
+        "\"options\":{\"profile\":\"fast\",\"budget_mib\":300,\"threads\":2,\"eco\":false,\"verify\":true,\"typed\":true}",
         "\"routes\":[{\"route\":\"generic\",\"files\":1,\"bytes_in\":200000,\"bytes_out\":",
     ] {
         assert!(line.contains(key), "{key} in {line}");
@@ -327,7 +327,7 @@ fn json_lines_have_the_section_8_3_shape() {
     assert!(out.trim_end().ends_with(",\"damaged\":[]}"), "{out}");
     // x and t describe the archive: its profile and its decode need.
     let need = compurr_core::decode_need(&compurr_core::list(&t.join("a.purr")).unwrap());
-    assert!(out.contains("\"profile\":\"light\""), "{out}");
+    assert!(out.contains("\"profile\":\"fast\""), "{out}");
     assert!(out.contains(&format!(",\"decode_need_bytes\":{need},")), "{out}");
     assert!(!out.contains("typed_unit_max_ms"), "{out}");
     let (code, out, _) = purr(&[os(&["t", "--json"]), vec![p(&t.join("a.purr"))]].concat());

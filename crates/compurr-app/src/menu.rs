@@ -37,10 +37,11 @@ pub const CANCEL: u16 = 111;
 pub const PINNED: u16 = 120;
 pub const TOPMOST: u16 = 121;
 pub const BALANCED: u16 = 130;
-pub const LIGHT: u16 = 131;
-/// Keep the existing command IDs 140..=142 stable.
-pub const MEMORY: u16 = 139;
-pub const MEMORY_MIB: [u32; 4] = [128, 256, 512, 1024];
+pub const FAST: u16 = 131;
+/// Keep the existing command IDs 139..=142 stable.
+pub const MEMORY: u16 = 138;
+/// 0 lets the engine choose from the PC's memory.
+pub const MEMORY_MIB: [u32; 5] = [0, 128, 256, 512, 1024];
 /// 150, 151, 152: 64, 96, 128 DIP.
 pub const SIZE: u16 = 150;
 pub const SIZE_DIP: [u32; 3] = [64, 96, 128];
@@ -64,7 +65,7 @@ pub struct Model {
     pub paused: bool,
     pub pinned: bool,
     pub topmost: bool,
-    pub light: bool,
+    pub fast: bool,
     pub budget_mib: u32,
     pub size_dip: u32,
     pub quiet: u32,
@@ -134,9 +135,9 @@ fn build(m: &Model) -> windows::core::Result<HMENU> {
     submenu(
         menu,
         s::MENU_MODE,
-        &[(BALANCED, s::MENU_BALANCED, !m.light), (LIGHT, s::MENU_LIGHT, m.light)],
+        &[(FAST, s::MENU_FAST, m.fast), (BALANCED, s::MENU_BALANCED, !m.fast)],
     );
-    let mem = MEMORY_MIB.iter().position(|&v| v == m.budget_mib).unwrap_or(1);
+    let mem = MEMORY_MIB.iter().position(|&v| v == m.budget_mib).unwrap_or(0);
     submenu(menu, s::MENU_MEMORY, &choices(MEMORY, &s::MENU_MEMORY_CHOICES, mem));
 
     let settings = unsafe { CreatePopupMenu()? };

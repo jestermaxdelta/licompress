@@ -26,6 +26,7 @@ Whoever passes on a default build of either program passes on LGPL code linked i
 
 ## Modified third-party code
 
+`lzma-rust2 0.26.0` (`Apache-2.0`) is not the published crate: it is built from `vendor/lzma-rust2`, a copy with changes by the Compurr contributors. `vendor/lzma-rust2/NOTICE` lists every changed file and `vendor/lzma-rust2/LICENSE` is its licence.
 `preflate-rs 0.7.6` (`Apache-2.0`) is not the published crate: it is built from `vendor/preflate-rs`, a copy with changes by the Compurr contributors. `vendor/preflate-rs/NOTICE` lists every changed file and `vendor/preflate-rs/LICENSE` is its licence.
 
 ## Crates in the programs
@@ -55,7 +56,7 @@ Whoever passes on a default build of either program passes on LGPL code linked i
 | lepton_jpeg | 0.5.9 | Apache-2.0 | yes | yes |  |
 | libc | 0.2.191 | MIT OR Apache-2.0 | yes | yes |  |
 | log | 0.4.35 | MIT OR Apache-2.0 | yes | yes |  |
-| lzma-rust2 | 0.26.0 | Apache-2.0 | yes | yes |  |
+| lzma-rust2 | 0.26.0 | Apache-2.0 | yes | yes | modified, see above |
 | md5 | 0.8.1 | Apache-2.0 OR MIT | yes | yes |  |
 | memchr | 2.8.3 | Unlicense OR MIT | yes | yes |  |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | yes | yes |  |
@@ -2529,6 +2530,43 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+````
+
+**lzma-rust2 0.26.0: NOTICE**
+
+````
+lzma-rust2 0.26.0, vendored for Compurr under Apache-2.0 (see LICENSE)
+
+Upstream https://github.com/hasenbanck/lzma-rust2
+Commit 3913b2421ca9f933eb7550ee802375e55dbd05ff
+Published crate SHA-256
+4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5
+
+This copy includes the library sources, the BCJ2 unit test fixture, README,
+license and upstream revision. The eight BCJ round trips also read wget-*
+fixtures from tests/data in the upstream commit. As in the published crate,
+these binaries are not distributed here.
+
+Compurr uses the published manifest without the redundant homepage, examples,
+integration tests, benchmark or Criterion. The in-source MicroLZMA tests retain
+their published liblzma development dependency.
+
+Encoder changes by the Compurr contributors on 2026-12-28
+
+- src/lz/hash234.rs and src/lz/bt4.rs prefetch upcoming hash slots, dictionary
+  bytes and tree roots on x86-64 with the optimization feature. Skipping
+  positions in BT4 uses the existing word-at-a-time comparison.
+- src/lz/lz_encoder.rs rejects lookahead matches shorter than two bytes.
+- src/enc/encoder.rs uses integer logarithms for distance slots, fixed-width
+  literal price loops and direct access to the current length prices.
+- src/enc/encoder_normal.rs stores links to its 4096 entries as u16, checks
+  the first two bytes of repeated matches early and shares distance prices
+  across lengths in the same state. When another path already reaches the
+  next byte at equal or lower cost and no normal match extends the frontier,
+  the normal parser skips that position. This may change which symbols it
+  emits and slightly change the compressed size.
+
+The decoder and the stream format are unchanged.
 ````
 
 **md5 0.8.1: LICENSE.md**

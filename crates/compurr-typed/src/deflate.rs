@@ -3,10 +3,11 @@
 //! Each Deflate stream that `preflate-rs` can reproduce becomes a DEFLATE part (corrections plus
 //! the inflated bytes); everything else stays LITERAL. PNG `IDAT` runs are one DEFLATE_CHUNKED
 //! part with the chunk lengths and CRCs carried as data. The pack is then coded with PPMd7
-//! order 6 and with LZMA2 (hash-chain match finder), and the smaller body is kept.
+//! order 6. Full can also try LZMA2 and keep the smaller body.
 //!
 //! Discovery: ZIP walks the local file headers (sizes from the central directory when a member
-//! uses a data descriptor) and plans units of whole members; PNG, gzip and PDF files are one unit
+//! uses a data descriptor) and plans units of whole members. Fast can take a prefix of a gzip
+//! file ending at a whole block. In Full, PNG, gzip and PDF files are one unit
 //! each, and `encode` finds their streams itself (PNG chunk walk, gzip member headers, PDF
 //! `stream` keywords followed by a zlib header).
 
@@ -21,7 +22,7 @@ use crate::body::{
     ppmd_encode, ppmd_mem, preset6,
 };
 use crate::sniff::{u16le, u32be, u32le};
-use crate::{Encoded, FileClass, ReadAt, Transform, TypedError, UNIT_MAX, Unit};
+use crate::{Effort, Encoded, FileClass, ReadAt, Transform, TypedError, UNIT_MAX, Unit};
 
 const PACK_VERSION: u8 = 1;
 const CODEC_STORE: u8 = 0;
@@ -80,6 +81,9 @@ const DEFLATE: u8 = 1;
 const CHUNKED: u8 = 2;
 /// A gap of literal bytes longer than this between two ZIP members closes the unit.
 const GAP_MAX: u64 = 1 << 20;
+/// Group smaller ZIP members into independently scheduled units. An individual
+/// member may still be larger, up to UNIT_MAX and the job's memory limit.
+const ZIP_GROUP_MAX: u64 = 4 << 20;
 /// Files and members smaller than this are left to the generic lane.
 const MIN_LEN: u64 = 64;
 /// gzip and PDF do not state their inflated size; the plain budget is at most this many times the
@@ -255,6 +259,7 @@ pub(crate) struct Hint {
     /// ZIP members: (offset in the unit, deflate length, stated plain length).
     streams: Vec<(u64, u64, u64)>,
     /// Most plain bytes the unit may inflate, in total and for any one stream.
+    /// Zero selects a literal-only pack for a highly compressed PNG.
     plain_budget: u64,
     /// What the unit's estimate holds for analysing one stream (`analyse_mem`).
     analyse_room: u64,
@@ -351,7 +356,11 @@ fn heads_room(raw: u64) -> u64 {
 /// `raw + plain_total`; the headers add to its length.
 fn coders_mem(kind: Kind, raw: u64, pack: u64) -> u64 {
     let pack_len = pack + heads_room(raw) + 10;
-    let lzma = lzma2_enc_mem(&pack_lzma(lzma_log2(pack_len), false));
+    let lzma = if kind.coders() == Coders::PpmdOnly {
+        0
+    } else {
+        lzma2_enc_mem(&pack_lzma(lzma_log2(pack_len), false))
+    };
     let ppmd = ppmd_mem(ppmd_log2(kind, pack_len));
     let trial =
         if pack_len > RAW_TRIAL_OVER * raw { lzma2_enc_mem(&preset6(lzma_log2(raw))) } else { 0 };
@@ -386,18 +395,27 @@ fn dec_mem(blob: u64, pack: u64, body: u64, raw: u64, recreate_max: u64) -> u64 
 
 // ------------------------------------------------------------------------------------------ plan
 
-pub(crate) fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {
+pub(crate) fn plan(
+    class: FileClass,
+    src: &dyn ReadAt,
+    max_unit_mem: u64,
+    effort: Effort,
+) -> Vec<Unit> {
     let len = src.len();
     if len < MIN_LEN {
         return Vec::new();
     }
     let kind = match class {
-        FileClass::Zip => return plan_zip(src, max_unit_mem),
+        FileClass::Zip => return plan_zip(src, max_unit_mem, effort),
         FileClass::Png => Kind::Png,
         FileClass::Gzip => Kind::Gzip,
         FileClass::Pdf => Kind::Pdf,
         _ => return Vec::new(),
     };
+    // The survey stops at the last complete Deflate block. The generic lane
+    // preserves the rest of the gzip file, including any shared byte at the cut.
+    let fast = effort == Effort::Fast;
+    let len = if fast && kind == Kind::Gzip { len.min(256 << 10) } else { len };
     if len > UNIT_MAX {
         return Vec::new();
     }
@@ -405,9 +423,28 @@ pub(crate) fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) -> Vec
         let Some(plain) = png_plain_len(src) else {
             return Vec::new();
         };
+        // A small screenshot can expand to many MiB of mostly identical pixels.
+        // Try its compressed bytes directly, without expanding or predicting the IDATs.
+        if fast && len < 256 << 10 && plain > PLAIN_PER_RAW_MAX * len {
+            let mem = enc_mem(kind, len, 0, 0, len);
+            if mem > max_unit_mem {
+                return Vec::new();
+            }
+            return vec![unit(0, len, mem, kind, Vec::new(), 0, 0)];
+        }
+        // Prediction and PPMd cost scale with the filtered pixel rows. Use IHDR to cap
+        // work per input byte before reading IDAT, as well as the total per image.
+        if fast && (!(256 << 10..=1 << 20).contains(&len) || plain > 1280 << 10 || plain > 3 * len)
+        {
+            return Vec::new();
+        }
         plain
     } else {
-        let cap = len * PLAIN_PER_RAW_MAX;
+        let cap = if fast {
+            (len * PLAIN_PER_RAW_MAX).min(1 << 20)
+        } else {
+            plain_cap(src, kind, len, max_unit_mem)
+        };
         largest_fitting(cap, |p| enc_mem(kind, len, p, p, len), max_unit_mem)
     };
     let enc_mem = enc_mem(kind, len, budget, budget, len);
@@ -416,6 +453,69 @@ pub(crate) fn plan(class: FileClass, src: &dyn ReadAt, max_unit_mem: u64) -> Vec
     }
     let room = analyse_mem(kind, budget, len);
     vec![unit(0, len, enc_mem, kind, Vec::new(), budget, room)]
+}
+
+/// Longest gzip or PDF file that planning reads whole. Up to the first bound the read and the
+/// survey tables fit in the allowance every worker has. Past it `plan_mem` asks for the room,
+/// which only a file of at most a quarter of the job's memory gets.
+fn survey_max(kind: Kind, max_unit_mem: u64) -> (u64, u64) {
+    let free = if kind == Kind::Gzip { (2 << 20) - (64 << 10) } else { 1 << 20 };
+    (free, free.max(max_unit_mem / 4))
+}
+
+/// Memory `plan` takes for a file of `len` bytes beyond the allowance of a worker.
+pub(crate) fn plan_mem(class: FileClass, len: u64, max_unit_mem: u64) -> u64 {
+    let kind = match class {
+        FileClass::Gzip => Kind::Gzip,
+        FileClass::Pdf => Kind::Pdf,
+        _ => return 0,
+    };
+    let (free, most) = survey_max(kind, max_unit_mem);
+    if (free + 1..=most.min(UNIT_MAX)).contains(&len) { len } else { 0 }
+}
+
+/// The plain budget of a gzip or PDF file. Without a look at its streams a file would reserve
+/// 32 times its size, which is nearly the entire gate, and files would be packed one by one.
+/// The encoder repeats the survey under its own hard limits, since the source may have changed
+/// between planning and encoding.
+fn plain_cap(src: &dyn ReadAt, kind: Kind, len: u64, max_unit_mem: u64) -> u64 {
+    let cap = len * PLAIN_PER_RAW_MAX;
+    if len > survey_max(kind, max_unit_mem).1 {
+        return cap;
+    }
+    let Some(raw) = read(src, 0, len as usize) else { return cap };
+    if kind == Kind::Gzip {
+        // A gzip trailer gives only the last member's length modulo 2^32.
+        // Only tighten a complete single member; keep the old expansion bound for the rest.
+        if let Some(start) = gzip_header_len(&raw)
+            && let Some(s) = survey(&raw[start..], cap, u64::MAX)
+            && start + s.deflate + 8 == raw.len()
+            && s.plain > 0
+        {
+            return s.plain.max(budget_holding(kind, len, cap, analyse_want(&s)));
+        }
+        return cap;
+    }
+    let (mut plain, mut want) = (0, 0);
+    visit_pdf(&raw, |start| {
+        let s = survey(&raw[start..], cap.saturating_sub(plain), u64::MAX)?;
+        plain += s.plain;
+        want = want.max(analyse_want(&s));
+        Some(s.deflate)
+    });
+    // Enough room for a stream of literals: tokens_room holds half the budget.
+    cap.min(2 * plain.max(len)).max(budget_holding(kind, len, cap, want))
+}
+
+/// What a surveyed stream takes with every second token predicted wrong. A gzip file of X-ray
+/// pixels that Python wrote needs that room; one of text needs next to none of it.
+fn analyse_want(s: &Survey) -> u64 {
+    analyse_need(s) + ANALYSE_PER_CORRECTION * (s.tokens / 2)
+}
+
+/// The least plain budget up to `cap` whose estimate holds an analysis of `want` bytes.
+fn budget_holding(kind: Kind, len: u64, cap: u64, want: u64) -> u64 {
+    cap.min(largest_fitting(cap, |p| analyse_mem(kind, p, len), want) + 1)
 }
 
 fn unit(
@@ -647,13 +747,20 @@ fn zip_members(src: &dyn ReadAt) -> Vec<Member> {
     members
 }
 
-/// ZIP units: runs of members, cut at `UNIT_MAX`, at gaps over `GAP_MAX` and where the memory
+/// ZIP units: runs of members, cut at `ZIP_GROUP_MAX`, at large gaps and where the memory
 /// estimate would pass `max_unit_mem`. A member that does not fit alone is left to the generic
 /// lane.
-fn plan_zip(src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {
+fn plan_zip(src: &dyn ReadAt, max_unit_mem: u64, effort: Effort) -> Vec<Unit> {
     let enc_mem =
         |len, plain, plain_max, deflate_max| enc_mem(Kind::Zip, len, plain, plain_max, deflate_max);
-    let fits_alone = |&(_, c, u): &Member| c <= UNIT_MAX && enc_mem(c, u, u, c) <= max_unit_mem;
+    // In Fast, avoid thousands of small XML streams and keep expansion and gaps
+    // bounded. This limits work spent coding literal bytes between selected members.
+    let fast = effort == Effort::Fast;
+    let gap = if fast { 4 << 10 } else { GAP_MAX };
+    let fits_alone = |&(_, c, u): &Member| {
+        let selected = !fast || ((32 << 10..=256 << 10).contains(&c) && u <= (2 << 20).min(10 * c));
+        selected && c <= UNIT_MAX && enc_mem(c, u, u, c) <= max_unit_mem
+    };
     let members: Vec<Member> = zip_members(src).into_iter().filter(fits_alone).collect();
     let mut units = Vec::new();
     let mut group: Vec<Member> = Vec::new();
@@ -677,8 +784,9 @@ fn plan_zip(src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {
     for m in members {
         if let (Some(first), Some(last)) = (group.first(), group.last()) {
             let len = m.0 + m.1 - first.0;
-            if m.0 - (last.0 + last.1) > GAP_MAX
-                || len > UNIT_MAX
+            if m.0 - (last.0 + last.1) > gap
+                || (fast && plain + m.2 > 4 << 20)
+                || len > ZIP_GROUP_MAX
                 || enc_mem(len, plain + m.2, plain_max.max(m.2), deflate_max.max(m.1))
                     > max_unit_mem
             {
@@ -700,6 +808,7 @@ fn plan_zip(src: &dyn ReadAt, max_unit_mem: u64) -> Vec<Unit> {
 /// Collects parts: headers in one buffer, bodies in another, so the pack is never copied whole.
 struct Builder<'a> {
     raw: &'a [u8],
+    verify_streams: bool,
     /// Start of the pending literal run.
     pos: usize,
     /// Allocated once at `heads_room`; `room_for` keeps every header inside it.
@@ -721,9 +830,10 @@ const CHUNKED_HEAD: usize = 43;
 const PIECE_HEAD: usize = 14;
 
 impl<'a> Builder<'a> {
-    fn new(raw: &'a [u8], budget: u64, room: u64) -> Self {
+    fn new(raw: &'a [u8], budget: u64, room: u64, verify_streams: bool) -> Self {
         Builder {
             raw,
+            verify_streams,
             pos: 0,
             heads: Vec::with_capacity(heads_room(raw.len() as u64) as usize),
             bodies: Vec::new(),
@@ -763,6 +873,9 @@ impl<'a> Builder<'a> {
         // the last whole block that fits.
         let s = survey(data, limit, self.room)?;
         let cfg = PreflateConfig {
+            // The archive verifier recreates the same streams from the stored blob
+            // and checks the entire original extent against its hash before publish.
+            verify_compression: self.verify_streams,
             plain_text_limit: usize::try_from(limit).ok()?,
             max_correction_entries: corrections_cap(self.room, analyse_need(&s)),
             ..PreflateConfig::default()
@@ -900,7 +1013,10 @@ fn zlib_header(b: &[u8]) -> bool {
 }
 
 fn pdf_streams(b: &mut Builder) {
-    let raw = b.raw;
+    visit_pdf(b.raw, |start| b.deflate(start, b.raw.len() - start, u64::MAX));
+}
+
+fn visit_pdf(raw: &[u8], mut visit: impl FnMut(usize) -> Option<usize>) {
     let mut pos = 0;
     while let Some(i) = raw[pos..].windows(6).position(|w| w == b"stream") {
         let at = pos + i + 6;
@@ -913,7 +1029,7 @@ fn pdf_streams(b: &mut Builder) {
             continue;
         };
         if zlib_header(&raw[start..])
-            && let Some(used) = b.deflate(start + 2, raw.len() - start - 2, u64::MAX)
+            && let Some(used) = visit(start + 2)
         {
             pos = start + 2 + used;
             continue;
@@ -1284,9 +1400,9 @@ impl Pack {
 }
 
 /// Finds the unit's streams and builds its pack; None when no stream is worth a part.
-fn build_pack(unit: &Unit, raw: &[u8]) -> Option<Pack> {
+fn build_pack(unit: &Unit, raw: &[u8], verified_later: bool) -> Option<Pack> {
     let hint = unit.hint.deflate.as_ref()?;
-    let mut b = Builder::new(raw, hint.plain_budget, hint.analyse_room);
+    let mut b = Builder::new(raw, hint.plain_budget, hint.analyse_room, !verified_later);
     match hint.kind {
         Kind::Zip => {
             // A ZIP states every plain length, so the bodies get their whole room at once
@@ -1325,11 +1441,11 @@ fn build_pack(unit: &Unit, raw: &[u8]) -> Option<Pack> {
 /// to match its length and stops as soon as it cannot (a tie goes to LZMA2), which picks the
 /// same body as coding both in full. The route's place on the speed ladder says how LZMA2 runs,
 /// or that it does not.
-fn code_pack(pack: &Pack, raw: &[u8]) -> Option<Encoded> {
+fn code_pack(pack: &Pack, raw: &[u8], effort: Effort) -> Option<Encoded> {
     let pack_len = pack.len();
     let parts = pack.parts();
     let (lz, pm) = (lzma_log2(pack_len), ppmd_log2(pack.kind, pack_len));
-    let coders = pack.kind.coders();
+    let coders = if effort == Effort::Fast { Coders::PpmdOnly } else { pack.kind.coders() };
     let head = |codec: u8, param: u8| {
         let mut h = vec![PACK_VERSION, codec, param];
         varint::put(&mut h, pack_len);
@@ -1354,7 +1470,8 @@ fn code_pack(pack: &Pack, raw: &[u8]) -> Option<Encoded> {
     // Streams that inflate more than 16-fold are redundant enough for LZMA2 of the raw bytes to
     // win at times (blank screenshots). Trying it costs little next to coding the pack; when it
     // is smaller, the generic lane takes the unit.
-    if pack_len > RAW_TRIAL_OVER * raw.len() as u64
+    if effort == Effort::Full
+        && pack_len > RAW_TRIAL_OVER * raw.len() as u64
         && lzma2_encode(&[raw], preset6(lzma_log2(raw.len() as u64)), &[], blob.len() - 1).is_some()
     {
         return None;
@@ -1369,8 +1486,31 @@ fn code_pack(pack: &Pack, raw: &[u8]) -> Option<Encoded> {
     Some(Encoded { blob, dec_mem })
 }
 
-pub(crate) fn encode(unit: &Unit, raw: &[u8]) -> Option<Encoded> {
-    code_pack(&build_pack(unit, raw)?, raw)
+/// A v1 pack with one LITERAL part. Write its headers and the original bytes straight
+/// to LZMA2 so no second copy of the image or inflated pixel buffer is needed.
+fn literal_pack(raw: &[u8]) -> Option<Encoded> {
+    let mut head = vec![1, LITERAL];
+    varint::put(&mut head, raw.len() as u64);
+    let pack_len = (head.len() + raw.len()) as u64;
+    let dict = lzma_log2(pack_len);
+    let mut prefix = vec![PACK_VERSION, CODEC_LZMA2, dict];
+    varint::put(&mut prefix, pack_len);
+    let blob = lzma2_encode(&[&head, raw], pack_lzma(dict, true), &prefix, pay_cap(raw.len()))?;
+    let body = body_dec_mem(CODEC_LZMA2, dict);
+    let dec_mem = dec_mem(blob.len() as u64, pack_len, body, raw.len() as u64, 0);
+    Some(Encoded { blob, dec_mem })
+}
+
+pub(crate) fn encode(
+    unit: &Unit,
+    raw: &[u8],
+    effort: Effort,
+    verified_later: bool,
+) -> Option<Encoded> {
+    if unit.hint.deflate.as_ref()?.plain_budget == 0 {
+        return literal_pack(raw);
+    }
+    code_pack(&build_pack(unit, raw, verified_later)?, raw, effort)
 }
 
 // ---------------------------------------------------------------------------------------- decode
@@ -1635,6 +1775,74 @@ mod tests {
         streams: Vec<(Range<usize>, Range<usize>)>,
     }
 
+    #[test]
+    fn planning_bounds_expansion_without_trusting_gzip_trailers() {
+        let cap = |data: &[u8]| plain_cap(&SliceSource(data), Kind::Gzip, data.len() as u64, 0);
+        let mut single = fixture("gz_named.gz");
+        let trailer = single.len() - 4;
+        let plain = u64::from(u32le(&single, trailer).unwrap());
+        assert_eq!(cap(&single), plain);
+        single[trailer..].fill(0);
+        assert_eq!(cap(&single), plain);
+
+        let multi = fixture("gz_multi.gz");
+        assert_eq!(cap(&multi), multi.len() as u64 * PLAIN_PER_RAW_MAX);
+        let pdf = fixture("pdf_flate.pdf");
+        let len = pdf.len() as u64;
+        assert!(plain_cap(&SliceSource(&pdf), Kind::Pdf, len, 0) < len * PLAIN_PER_RAW_MAX);
+    }
+
+    /// Large files are read whole only with room for it, and then reserve what they need instead
+    /// of 32 times their size.
+    #[test]
+    fn large_files_are_surveyed_when_there_is_room() {
+        const LEN: u64 = 5 << 20;
+        let plain: Vec<u8> =
+            (0..LEN as u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8 % 144).collect();
+        let file = gzip_of(&fixed_literals(&plain));
+        let len = file.len() as u64;
+        assert_eq!(plan_mem(FileClass::Gzip, len, 16 << 20), 0);
+        assert_eq!(plan_mem(FileClass::Gzip, len, 256 << 20), len);
+        assert_eq!(plan_mem(FileClass::Gzip, 1 << 20, 256 << 20), 0);
+        assert_eq!(plan_mem(FileClass::Pdf, 3 << 19, 256 << 20), 3 << 19);
+        assert_eq!(plan_mem(FileClass::Zip, len, 256 << 20), 0);
+        let cap = |room| plain_cap(&SliceSource(&file), Kind::Gzip, len, room);
+        assert_eq!(cap(16 << 20), len * PLAIN_PER_RAW_MAX);
+        // Every byte is a literal, the kind of stream that needs the most.
+        assert!((2 * LEN..4 * LEN).contains(&cap(256 << 20)), "{}", cap(256 << 20));
+        let units = plan_any(FileClass::Gzip, &SliceSource(&file), 1 << 30);
+        assert_eq!(units.len(), 1);
+        assert!(units[0].enc_mem < 256 << 20, "{}", units[0].enc_mem);
+    }
+
+    #[test]
+    fn deferred_verification_preserves_deflate_blobs() {
+        for &name in SEEDS {
+            let data = fixture(name);
+            let mut coded = false;
+            for unit in plan_any(class_of(&data), &SliceSource(&data), u64::MAX) {
+                let raw = &data[unit.offset as usize..(unit.offset + unit.len) as usize];
+                let encode = |later| crate::encode(&unit, raw, crate::Effort::Full, later);
+                let checked = encode(false);
+                let (later, peak) = peak_of(|| encode(true));
+                assert!(peak + unit.len <= unit.enc_mem, "{name}");
+                assert_eq!(
+                    checked.as_ref().map(|e| &e.blob),
+                    later.as_ref().map(|e| &e.blob),
+                    "{name}"
+                );
+                if let Some(enc) = later {
+                    let mut out = Vec::new();
+                    crate::decode(unit.transform, &enc.blob, unit.len, enc.dec_mem, &mut out)
+                        .unwrap();
+                    assert_eq!(raw, out, "{name}");
+                    coded = true;
+                }
+            }
+            assert!(coded, "{name}");
+        }
+    }
+
     fn unpack(blob: &[u8]) -> Vec<u8> {
         let (codec, param) = (blob[1], blob[2]);
         let mut pos = 3;
@@ -1672,7 +1880,7 @@ mod tests {
             let data = fixture(name);
             for unit in plan_any(class_of(&data), &SliceSource(&data), u64::MAX) {
                 let raw = &data[unit.offset as usize..(unit.offset + unit.len) as usize];
-                let Some(enc) = crate::encode(&unit, raw) else {
+                let Some(enc) = crate::encode(&unit, raw, crate::Effort::Full, false) else {
                     continue;
                 };
                 let pack = unpack(&enc.blob);
@@ -1744,7 +1952,7 @@ mod tests {
             for unit in plan_any(class_of(&data), &SliceSource(&data), u64::MAX) {
                 let raw = &data[unit.offset as usize..(unit.offset + unit.len) as usize];
                 let t = cpu_seconds();
-                let (pack, build_peak) = peak_of(|| build_pack(&unit, raw));
+                let (pack, build_peak) = peak_of(|| build_pack(&unit, raw, false));
                 let build_s = cpu_seconds() - t;
                 build_cpu += build_s;
                 let Some(pack) = pack else { continue };
@@ -1933,6 +2141,104 @@ mod tests {
     }
 
     #[test]
+    fn zip_group_cuts_are_between_whole_members() {
+        let size = 1 << 20;
+        let member = zip_of(&fixed_literals(&vec![0; size]), size);
+        let mut zip = member.repeat(4);
+        let large = zip_of(&fixed_literals(&vec![0; 4 * size]), 4 * size);
+        zip.extend(&large);
+        let units = plan_zip(&SliceSource(&zip), u64::MAX, Effort::Full);
+        let counts: Vec<_> =
+            units.iter().map(|u| u.hint.deflate.as_ref().unwrap().streams.len()).collect();
+        assert_eq!(counts, [3, 1, 1]);
+        assert!(units[0].len <= ZIP_GROUP_MAX);
+        assert!(units[2].len > ZIP_GROUP_MAX);
+        assert_eq!(units[2].offset + units[2].len, zip.len() as u64);
+    }
+
+    #[test]
+    fn fast_png_limits_filtered_rows_per_input_byte() {
+        let mut data = fixture("png_idat_split.png");
+        data.resize(256 << 10, 0);
+        // 768 grayscale rows, including one filter byte per row.
+        data[20..24].copy_from_slice(&768u32.to_be_bytes());
+        data[24..29].copy_from_slice(&[8, 0, 0, 0, 0]);
+        for width in [1023u32, 1024] {
+            data[16..20].copy_from_slice(&width.to_be_bytes());
+            let src = SliceSource(&data);
+            assert_eq!(png_plain_len(&src), Some(768 * (1 + u64::from(width))));
+            assert_eq!(
+                plan(FileClass::Png, &src, u64::MAX, Effort::Fast).len(),
+                usize::from(width == 1023)
+            );
+            assert_eq!(plan(FileClass::Png, &src, u64::MAX, Effort::Full).len(), 1);
+        }
+    }
+
+    #[test]
+    fn fast_literal_png_never_allocates_the_advertised_image() {
+        let mut data = fixture("png_idat_split.png");
+        // Large dimensions are a hint only. Preserve even a wrong header CRC.
+        data[16..20].copy_from_slice(&2048u32.to_be_bytes());
+        data[20..24].copy_from_slice(&2048u32.to_be_bytes());
+        data.resize(128 << 10, 0);
+        let src = SliceSource(&data);
+        let units = plan(FileClass::Png, &src, 32 << 20, Effort::Fast);
+        let [unit] = &units[..] else { panic!("expected a literal PNG unit") };
+        assert_eq!(unit.hint.deflate.as_ref().unwrap().plain_budget, 0);
+        assert!(plan(FileClass::Png, &src, unit.enc_mem - 1, Effort::Fast).is_empty());
+        let (enc, peak) = peak_of(|| crate::encode(unit, &data, Effort::Fast, false));
+        let enc = enc.unwrap();
+        assert!(peak + unit.len <= unit.enc_mem);
+        assert_eq!(enc.blob[1], CODEC_LZMA2);
+        let mut restored = Vec::new();
+        let (result, peak) = peak_of(|| {
+            crate::decode(unit.transform, &enc.blob, unit.len, enc.dec_mem, &mut restored)
+        });
+        result.unwrap();
+        assert!(peak + enc.blob.len() as u64 <= enc.dec_mem);
+        assert_eq!(restored, data);
+    }
+
+    #[test]
+    fn fast_selects_zip_members_and_keeps_the_gzip_suffix() {
+        let mut rng = Rng(0xD3F1);
+        let text: Vec<_> = (0..(64 << 10)).map(|_| (rng.next() % 144) as u8).collect();
+        let selected = fixed_literals(&text);
+        let mut zip = zip_of(&fixed_literals(b"short"), 5);
+        let start = zip.len() + 31;
+        zip.extend(zip_of(&selected, text.len()));
+        zip.extend(zip_of(&selected, selected.len() * 11));
+
+        let mut gz = fixture("gz_named.gz");
+        gz.resize(300 << 10, 0);
+        let mut png = fixture("png_idat_split.png");
+        png.resize(256 << 10, 0);
+        for (class, data, offset, len) in [
+            (FileClass::Zip, zip, start, selected.len()),
+            (FileClass::Gzip, gz, 0, 256 << 10),
+            (FileClass::Png, png, 0, 256 << 10),
+        ] {
+            let units = plan(class, &SliceSource(&data), 200 << 20, Effort::Fast);
+            let [unit] = &units[..] else { panic!("expected a Fast unit for {class:?}") };
+            assert_eq!((unit.offset, unit.len), (offset as u64, len as u64));
+            let smaller = plan(class, &SliceSource(&data), unit.enc_mem - 1, Effort::Fast);
+            assert!(smaller.iter().all(|u| u.enc_mem < unit.enc_mem));
+            let raw = &data[offset..offset + len];
+            for later in [false, true] {
+                let (enc, peak) = peak_of(|| crate::encode(unit, raw, Effort::Fast, later));
+                let enc = enc.unwrap_or_else(|| panic!("expected a blob for {class:?}"));
+                assert!(peak + unit.len <= unit.enc_mem);
+                assert_eq!(enc.blob[1], CODEC_PPMD);
+                let mut out = Vec::new();
+                crate::decode(unit.transform, &enc.blob, unit.len, enc.dec_mem, &mut out).unwrap();
+                let restored = [&data[..offset], &out, &data[offset + len..]].concat();
+                assert_eq!(restored, data, "{class:?}");
+            }
+        }
+    }
+
+    #[test]
     fn survey_counts_what_a_stream_holds() {
         let sizes = |d: &[u8]| {
             survey(d, u64::MAX, u64::MAX).map(|s| (s.deflate, s.plain, s.tokens, s.stored))
@@ -2091,7 +2397,7 @@ mod tests {
         unit.hint.deflate.as_mut().unwrap().analyse_room = room;
         let cut = survey(&deflate, u64::MAX, room).unwrap();
         assert_eq!(cut.plain, 6 * EACH, "blocks that fit the tight room");
-        let enc = crate::encode(unit, &file).expect("coded in part");
+        let enc = crate::encode(unit, &file, crate::Effort::Full, false).expect("coded in part");
         assert_eq!(analyse_need(&cut), room, "the count holds the six blocks only");
         // The two blocks left literal are noise of 7.2 bits a byte to the body coders.
         assert!(enc.blob.len() as u64 > 2 * EACH * 7 / 8);
@@ -2182,7 +2488,8 @@ mod tests {
             let whole = survey(&deflate, u64::MAX, u64::MAX).unwrap();
             assert!(analyse_need(&whole) > room, "{name}: passes the room");
             let raw = &file[unit.offset as usize..(unit.offset + unit.len) as usize];
-            let parts = crate::encode(unit, raw).map(|enc| heads(&unpack(&enc.blob), unit.len));
+            let parts = crate::encode(unit, raw, crate::Effort::Full, false)
+                .map(|enc| heads(&unpack(&enc.blob), unit.len));
             let coded: Vec<u64> =
                 parts.iter().flatten().filter(|p| p.0 == DEFLATE).map(|p| p.1[0]).collect();
             println!("{name}: DEFLATE parts {coded:?} of a {}-byte stream", deflate.len());
@@ -2455,9 +2762,10 @@ mod tests {
                 let cap = corrections_cap(room, need);
                 let entries = per_unit * n;
                 assert_eq!(entries > cap, over, "{name}: {entries} entries, cap {cap}");
-                let b = Builder::new(raw, hint.plain_budget, room);
+                let b = Builder::new(raw, hint.plain_budget, room, true);
                 let (coded, peak) = peak_of(|| b.analyse(member, plain).is_some());
-                let (_, enc_peak) = peak_of(|| crate::encode(unit, raw));
+                let (_, enc_peak) =
+                    peak_of(|| crate::encode(unit, raw, crate::Effort::Full, false));
                 let enc_peak = enc_peak + raw.len() as u64;
                 // The stream's analysis with the cap and without one.
                 let run = |cap: usize| {
@@ -2591,7 +2899,8 @@ mod tests {
         let trips = round_trip("HLIT 287", &file);
         let [trip] = &trips[..] else { panic!("one unit") };
         let raw = &file[trip.unit.offset as usize..(trip.unit.offset + trip.unit.len) as usize];
-        let enc = crate::encode(&trip.unit, raw).expect("the first block is coded");
+        let enc = crate::encode(&trip.unit, raw, crate::Effort::Full, false)
+            .expect("the first block is coded");
         let parts = heads(&unpack(&enc.blob), trip.unit.len);
         let deflate: Vec<u64> = parts.iter().filter(|p| p.0 == DEFLATE).map(|p| p.1[0]).collect();
         assert_eq!(deflate, [first as u64], "DEFLATE parts");

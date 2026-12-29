@@ -1,0 +1,55 @@
+# Compurr library build of the published crate. See NOTICE.
+[package]
+edition = "2024"
+rust-version = "1.85"
+name = "lzma-rust2"
+version = "0.26.0"
+build = false
+exclude = ["/tests/data"]
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "LZMA / LZMA2 / LZIP / XZ compression ported from 'tukaani xz for java'"
+readme = "README.md"
+keywords = [
+    "lzma",
+    "lzip",
+    "xz",
+]
+categories = [
+    "compression",
+    "no-std",
+]
+license = "Apache-2.0"
+repository = "https://github.com/hasenbanck/lzma-rust2/"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+default = [
+    "std",
+    "encoder",
+    "optimization",
+    "lzip",
+    "xz",
+]
+encoder = []
+lzip = []
+optimization = []
+std = []
+xz = ["sha2"]
+
+[lib]
+name = "lzma_rust2"
+path = "src/lib.rs"
+
+[dependencies.sha2]
+version = "0.11"
+optional = true
+
+[dev-dependencies.liblzma]
+version = "0.4"
+features = ["static"]

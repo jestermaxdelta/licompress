@@ -97,7 +97,7 @@ fn a_read_error_mid_file_drops_the_file_and_discards_its_bytes() {
     let l = compress(
         std::slice::from_ref(&src),
         &Dest::Dir(t.join("light")),
-        &opts(Profile::Light),
+        &opts(Profile::Fast),
         &ctl,
     )
     .unwrap();
@@ -115,7 +115,7 @@ fn files_that_shrink_or_grow_are_stored_as_read_and_flagged() {
     write(&src.join("empty shrink-0.txt"), &body);
     write(&src.join("g grow-10.txt"), &body);
     let ctl = Control::new();
-    for profile in [Profile::Balanced, Profile::Light] {
+    for profile in [Profile::Balanced, Profile::Fast] {
         let s = compress(
             std::slice::from_ref(&src),
             &Dest::Dir(t.join(format!("{profile:?}"))),
@@ -228,4 +228,73 @@ fn purrpani_becomes_a_fallback() {
     assert!(index.entries.iter().all(|e| e.kind == EntryKind::Dir || e.size == body.len() as u64));
     let x = extract(&s.output, &Dest::Dir(t.join("x")), &Options::default(), &ctl).unwrap();
     assert_eq!(std::fs::read(x.output.join("panics.bin")).unwrap(), body);
+}
+
+#[cfg(feature = "failpoints")]
+#[test]
+fn damage_after_the_chunk_checks_is_found_before_publishing() {
+    let t = Tmp::new("lateflip");
+    let src = t.join("src");
+    write(&src.join("a.bin"), &noise(3 << 20, 5));
+    let ctl = Control::new();
+    let ok =
+        compress(std::slice::from_ref(&src), &Dest::Dir(t.join("ok")), &Options::default(), &ctl)
+            .unwrap();
+    let out = t.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    // In the first frame, in the middle of the data, and in the end of the file.
+    for at in [100, ok.bytes_out / 2, ok.bytes_out - 3] {
+        let r = compress(
+            std::slice::from_ref(&src),
+            &Dest::File(out.join(format!("x flipbyte-{at}.purr"))),
+            &Options::default(),
+            &ctl,
+        );
+        assert!(matches!(r, Err(Error::VerifyFailed { .. })), "{at}: {r:?}");
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+    }
+}
+
+#[cfg(feature = "failpoints")]
+#[test]
+fn a_panic_ends_the_job_without_a_cancel() {
+    let t = Tmp::new("latepanic");
+    let src = t.join("src");
+    write(&src.join("a.txt"), &text(100_000, 1));
+    let out = t.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let dest = Dest::File(out.join("x panicdone.purr"));
+    std::thread::spawn(move || {
+        tx.send(compress(&[src], &dest, &Options::default(), &Control::new())).unwrap();
+    });
+    let r = rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the job hangs");
+    assert!(matches!(r, Err(Error::Internal(_))), "{r:?}");
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+}
+
+#[cfg(feature = "fault-injection")]
+#[test]
+fn text_left_over_by_typed_files_counts_towards_the_fast_text_limit() {
+    let t = Tmp::new("textlimit");
+    let src = t.join("src");
+    for i in 0..24 {
+        for tag in ["PURETEXT", "PURRFAIL"] {
+            let mut raw = vec![b'a'; 512 << 10];
+            raw[..12].copy_from_slice(format!("{tag}{i:04}").as_bytes());
+            write(&src.join(format!("{tag}_{i}.txt")), &raw);
+        }
+    }
+    let ctl = Control::new();
+    let opts = Options { profile: Profile::Fast, ..Default::default() };
+    let s = compress(&[src], &Dest::Dir(t.join("out")), &opts, &ctl).unwrap();
+    assert_eq!(s.fallbacks, 24);
+    let index = list(&s.output).unwrap();
+    let ppmd: u64 = index
+        .chunks
+        .iter()
+        .filter(|c| matches!(c.codec, format::Codec::Ppmd7 { .. }))
+        .map(|c| c.dec_len)
+        .sum();
+    assert_eq!(ppmd, 16 << 20);
 }

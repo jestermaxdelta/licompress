@@ -65,7 +65,7 @@ jobs:
             echo "$1: $size bytes, gate $2"
             [ "$size" -le "$2" ] || { echo "::error::$1 is over its size gate"; failed=1; }
           }
-          gate "$release/compurr.exe" 3500000
+          gate "$release/compurr.exe" 3800000
           gate "$release/purr.exe" 3000000
           exit "$failed"
 

@@ -8,6 +8,7 @@
 //! cargo test --locked --release -p compurr-core --test typed_unit_time -- --ignored --nocapture
 //! ```
 
+use compurr_typed::Effort;
 use std::os::windows::fs::FileExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -61,13 +62,13 @@ fn longest_typed_unit() {
             }
             let class = compurr_typed::sniff(&head, len);
             // The budget a 256 MiB job gives its units.
-            for unit in compurr_typed::plan(class, &src, 200 << 20) {
+            for unit in compurr_typed::plan(class, &src, 200 << 20, Effort::Full) {
                 let mut raw = vec![0u8; unit.len as usize];
                 if compurr_typed::ReadAt::read_exact_at(&src, unit.offset, &mut raw).is_err() {
                     continue;
                 }
                 let start = Instant::now();
-                let out = compurr_typed::encode(&unit, &raw);
+                let out = compurr_typed::encode(&unit, &raw, Effort::Full, false);
                 let took = start.elapsed();
                 units += 1;
                 println!(

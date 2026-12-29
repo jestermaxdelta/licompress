@@ -75,7 +75,7 @@ The raw index is a sequence of sections: `tag u8`, `len varint`, `body`. Section
 
 ```
 writer_major, writer_minor, writer_patch   varint x3    version of the program that wrote the file
-profile                                    u8           0 Light, 1 Balanced (informational)
+profile                                    u8           0 Fast (Light in 0.1.0), 1 Balanced (informational)
 max_unit_mem_kib                           varint       largest chunk decode memory M(chunk) in the file
 max_open_mem_kib                           varint       largest sum of M(chunk) over the chunks open at any one frame
 entry_count, chunk_count                   varint x2

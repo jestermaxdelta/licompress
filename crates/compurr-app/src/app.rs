@@ -820,7 +820,7 @@ impl App {
         let id = self.next_id;
         self.next_id += 1;
         let options = jobs::Options {
-            light: self.settings.get(cfg::PROFILE) == 0,
+            fast: self.settings.get(cfg::PROFILE) == 0,
             budget_mib: self.settings.get(cfg::BUDGET),
             eco: self.eco(),
             safe: false,
@@ -994,7 +994,7 @@ impl App {
             paused: self.running.as_ref().is_some_and(|r| r.paused),
             pinned: s.on(cfg::PINNED),
             topmost: s.on(cfg::TOPMOST),
-            light: s.get(cfg::PROFILE) == 0,
+            fast: s.get(cfg::PROFILE) == 0,
             budget_mib: s.get(cfg::BUDGET),
             size_dip: s.get(cfg::SIZE),
             quiet: s.get(cfg::QUIET),
@@ -1027,7 +1027,7 @@ impl App {
                 self.apply_topmost();
             }
             menu::BALANCED => self.settings.set(cfg::PROFILE, 1),
-            menu::LIGHT => self.settings.set(cfg::PROFILE, 0),
+            menu::FAST => self.settings.set(cfg::PROFILE, 0),
             _ if (menu::MEMORY..menu::MEMORY + menu::MEMORY_MIB.len() as u16).contains(&id) => {
                 self.settings.set(cfg::BUDGET, menu::MEMORY_MIB[pick(menu::MEMORY)]);
             }

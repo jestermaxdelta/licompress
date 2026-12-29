@@ -23,7 +23,7 @@ const FLAGS_KNOWN: u8 = 0x1F;
 const ATTRS_KNOWN: u8 = 0x07;
 const NAME_MAX: u64 = 765;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Codec {
     Store,
     Zstd { window_log: u8 },
@@ -54,7 +54,7 @@ impl Codec {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Transform {
     None,
     BcjX86,
@@ -103,13 +103,13 @@ impl Transform {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum EntryKind {
     File,
     Dir,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Entry {
     pub kind: EntryKind,
     /// None = archive root.
@@ -127,7 +127,7 @@ pub struct Entry {
     pub changed_while_read: bool,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Extent {
     /// `DISCARD` for a discard extent (then `raw_off` = 0 and `hash` is all zero).
     pub entry: u32,
@@ -141,7 +141,7 @@ pub struct Extent {
     pub hash: Hash128,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Chunk {
     pub codec: Codec,
     pub dec_len: u64,
@@ -173,7 +173,7 @@ impl Chunk {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct ArchiveInfo {
     pub writer: (u32, u32, u32),
     pub profile: u8,
@@ -183,7 +183,7 @@ pub struct ArchiveInfo {
     pub max_open_mem_kib: u32,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Index {
     pub info: ArchiveInfo,
     pub entries: Vec<Entry>,

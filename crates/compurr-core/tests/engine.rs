@@ -30,7 +30,7 @@ fn both_profiles_round_trip_and_test_clean() {
     let src = t.join("Photos");
     mixed_tree(&src);
     let ctl = Control::new();
-    for profile in [Profile::Balanced, Profile::Light] {
+    for profile in [Profile::Balanced, Profile::Fast] {
         let out = t.join(format!("{profile:?}"));
         let s = compress(std::slice::from_ref(&src), &Dest::Dir(out.clone()), &opts(profile), &ctl)
             .unwrap();
@@ -132,7 +132,7 @@ fn tiny_digest_dedup_distinguishes_same_size_and_same_prefix() {
         write(&src.join(format!("{len}.different.Json")), &data);
     }
     let ctl = Control::new();
-    let o = opts(Profile::Light);
+    let o = opts(Profile::Fast);
     let s = compress(std::slice::from_ref(&src), &Dest::Dir(t.join("out")), &o, &ctl).unwrap();
     assert_eq!(s.warning_count, 0);
     assert!(s.routes.iter().any(|r| r.route == Route::Dup && r.files == sizes.len() as u64));
@@ -839,11 +839,7 @@ fn cancel_case(limit: Duration) {
             }),
             true,
         ),
-        (
-            "verifying".into(),
-            Box::new(|c| c.phase.load(Ordering::Relaxed) == PHASE_VERIFYING),
-            true,
-        ),
+        ("verifying".into(), Box::new(|c| c.verified.load(Ordering::Relaxed) > 0), true),
     ];
     let seed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos() as u64;
     eprintln!("cancel seed {seed}");
@@ -853,14 +849,7 @@ fn cancel_case(limit: Duration) {
         let verify = k % 2 == 1;
         let what = format!("{share} per mille {}", if verify { "verified" } else { "packed" });
         let point: Point = Box::new(move |c| {
-            let done = if verify {
-                if c.phase.load(Ordering::Relaxed) != PHASE_VERIFYING {
-                    return false;
-                }
-                c.verified.load(Ordering::Relaxed)
-            } else {
-                c.packed.load(Ordering::Relaxed)
-            };
+            let done = if verify { &c.verified } else { &c.packed }.load(Ordering::Relaxed);
             done * 1000 >= share * c.total.load(Ordering::Relaxed).max(1)
         });
         points.push((what, point, false));
@@ -989,11 +978,12 @@ fn pause_holds_progress_and_resume_finishes() {
     });
 }
 
-/// CONTRACTS 7, "Chunk sizes": an LZMA2 chunk of the generic lane holds at most 16 MiB, PPMd7 and
-/// zstd chunks up to 64 MiB, and the cut reads sizes and the codec only, never the worker count.
+/// CONTRACTS 7, "Chunk sizes": an LZMA2 chunk of the generic lane holds at most 8 MiB, a PPMd7 or
+/// zstd chunk of a big file 16 MiB, and the cut reads sizes and the codec only, never the worker count.
 #[test]
-fn lzma2_chunks_are_cut_at_16_mib_and_others_are_not() {
+fn big_files_are_cut_by_codec() {
     use format::Codec;
+    const LZMA2_CUT: u64 = 8 << 20;
     const CUT: u64 = 16 << 20;
     const EXE_LEN: usize = (17 << 20) + 12_345;
     const TXT_LEN: usize = 17 << 20;
@@ -1042,25 +1032,28 @@ fn lzma2_chunks_are_cut_at_16_mib_and_others_are_not() {
     let (one, _) = pack(Profile::Balanced, 1);
     for c in &one.chunks {
         if matches!(c.codec, Codec::Lzma2 { .. }) {
-            assert!(c.dec_len <= CUT, "an LZMA2 chunk of {} bytes", c.dec_len);
+            assert!(c.dec_len <= LZMA2_CUT, "an LZMA2 chunk of {} bytes", c.dec_len);
         }
     }
-    // The executable: 16 MiB in one LZMA2 chunk, the rest in the next.
+    // The executable: two full LZMA2 chunks and the rest in a third.
     let exe_at = places(&one, "big.exe");
     assert_eq!(
         exe_at.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(),
-        [(0, CUT), (CUT, EXE_LEN as u64 - CUT)]
+        [(0, LZMA2_CUT), (LZMA2_CUT, LZMA2_CUT), (CUT, EXE_LEN as u64 - CUT)]
     );
-    assert_ne!(exe_at[0].2, exe_at[1].2, "one chunk per piece");
+    assert!(exe_at.windows(2).all(|w| w[0].2 != w[1].2), "one chunk per piece");
     for p in &exe_at {
         assert!(matches!(one.chunks[p.2].codec, Codec::Lzma2 { .. }));
     }
-    // The text: one extent in one PPMd7 chunk, above the LZMA2 cut.
+    // The text is cut at 16 MiB, into PPMd7 chunks.
     let txt_at = places(&one, "big.txt");
-    assert_eq!(txt_at.len(), 1, "{txt_at:?}");
-    let txt_chunk = &one.chunks[txt_at[0].2];
-    assert!(matches!(txt_chunk.codec, Codec::Ppmd7 { .. }));
-    assert_eq!(txt_chunk.dec_len, TXT_LEN as u64);
+    assert_eq!(
+        txt_at.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(),
+        [(0, CUT), (CUT, TXT_LEN as u64 - CUT)]
+    );
+    for p in &txt_at {
+        assert!(matches!(one.chunks[p.2].codec, Codec::Ppmd7 { .. }));
+    }
 
     // More workers change the frame order only: the same chunks, codecs and extents.
     let (four, archive) = pack(Profile::Balanced, 4);
@@ -1071,11 +1064,10 @@ fn lzma2_chunks_are_cut_at_16_mib_and_others_are_not() {
     let x = extract(&archive, &Dest::Dir(t.join("x")), &Options::default(), &ctl).unwrap();
     assert_same_tree(&src, &x.output);
 
-    // Light: both files share one zstd chunk of more than 16 MiB.
-    let (light, archive) = pack(Profile::Light, 1);
-    assert_eq!(light.chunks.len(), 1);
-    assert!(matches!(light.chunks[0].codec, Codec::Zstd { .. }));
-    assert_eq!(light.chunks[0].dec_len, (EXE_LEN + TXT_LEN) as u64);
+    // Fast: zstd chunks of at most 16 MiB, and the same again with more workers.
+    let (fast, archive) = pack(Profile::Fast, 1);
+    assert!(fast.chunks.iter().all(|c| matches!(c.codec, Codec::Zstd { .. }) && c.dec_len <= CUT));
+    assert_eq!(table(&fast), table(&pack(Profile::Fast, 4).0));
     let x = extract(&archive, &Dest::Dir(t.join("xl")), &Options::default(), &ctl).unwrap();
     assert_same_tree(&src, &x.output);
 }

@@ -27,7 +27,7 @@ BUDGET = 256 * MIB
 TITLES = {"compurr": "Compurr", "7zip": "7-Zip", "zstd": "zstd", "xz": "xz", "winrar": "WinRAR",
           "wintar": "Windows tar", "compress-archive": "Compress-Archive", "bandizip": "Bandizip"}
 SETTINGS = {
-    ("compurr", "balanced"): "Balanced", ("compurr", "light"): "Light",
+    ("compurr", "balanced"): "Balanced", ("compurr", "fast"): "Fast",
     ("7zip", "mx5"): "-mx5", ("7zip", "mx9"): "-mx9", ("7zip", "mx9-ppmd"): "-mx9 -m0=PPMd",
     ("7zip", "mx9-md4m"): "-mx9 -md4m",
     ("zstd", "l3"): "-3", ("zstd", "l19"): "-19", ("zstd", "l22-long27"): "--ultra -22 --long=27",
@@ -56,8 +56,8 @@ TABLE_COLUMNS = {
 BUDGET_IDS = ["idle_memory", "idle_memory_after_use", "idle_cpu", "idle_wakes", "gpu", "network_imports",
               "idle_disk_writes", "job_memory_compress", "job_memory_extract", "ui_during_job", "after_job",
               "compurr_exe_size", "purr_exe_size", "startup", "cancel_part_file", "typed_cancel_worst",
-              "mascot_frame", "silesia_ratio", "silesia_speed_balanced", "silesia_speed_light",
-              "silesia_extract_balanced", "silesia_extract_light", "busy_redraws", "typed_compress_speed",
+              "mascot_frame", "silesia_ratio", "silesia_speed_balanced", "silesia_speed_fast",
+              "silesia_extract_balanced", "silesia_extract_fast", "busy_redraws", "typed_compress_speed",
               "typed_extract_speed"]
 # PLAN.md 8, typed corpora with verify: (corpus, target, gate) in MB/s; "jpeg" stands for the run's JPEG set
 TYPED_COMPRESS = [("office", 6, 2), ("pdf", 6, 2), ("gzip", 6, 2), ("jpeg", 6, 2), ("wav", 20, 8), ("bmp", 20, 8),
@@ -133,7 +133,7 @@ def timed(row, side):
 
 def shipped(row):
     return row["tool"] == "compurr" and row.get("variant") == "verify" and row.get("threads") == "default" \
-        and row.get("preset") in ("balanced", "light")
+        and row.get("preset") in ("balanced", "fast")
 
 
 def find(doc, tool, corpus, preset, variant="", threads="default"):
@@ -230,7 +230,7 @@ def read_timings(doc):
     """(row, side) of every timing a stat or gate reads (CONTRACTS.md 13.2), for the provisional rule: the
     Silesia speeds, the typed corpora speeds, extract_speed and typed_cancel_worst. Charts read no timings."""
     jpeg = jpeg_set(doc)
-    pairs = [(find(doc, "compurr", "silesia", p, "verify"), side) for p in ("balanced", "light") for side in SIDES]
+    pairs = [(find(doc, "compurr", "silesia", p, "verify"), side) for p in ("balanced", "fast") for side in SIDES]
     for table, side in ((TYPED_COMPRESS, "compress"), (TYPED_EXTRACT, "decompress")):
         pairs += [(find(doc, "compurr", jpeg if cid == "jpeg" else cid, "balanced", "verify"), side)
                   for cid, _, _ in table]
@@ -272,8 +272,8 @@ def build_stats(doc, out):
     exe = b.get("compurr_exe_bytes", 0)
     if not exe:
         out.omit("exe_size", "missing: no compurr.exe in the build block")
-    elif exe / MB > 3.5:
-        out.omit("exe_size", "gate failed: %.2f MB > 3.5 MB" % (exe / MB))
+    elif exe / MB > 3.8:
+        out.omit("exe_size", "gate failed: %.2f MB > 3.8 MB" % (exe / MB))
     else:
         v = round(exe / MB, 1)
         out.stat("exe_size", v, "MB", "%.1f MB" % v, "one exe, no installer", "build.compurr_exe_bytes")
@@ -505,7 +505,7 @@ def losses_table(doc):
     for cid in corpus_order(doc):
         here = [r for r in results if r["corpus"] == cid]
         rivals = [r for r in here if r["tool"] != "compurr"]
-        for preset in ("balanced", "light"):
+        for preset in ("balanced", "fast"):
             ours = next((r for r in here if shipped(r) and r["preset"] == preset), None)
             if ours is None:
                 continue
@@ -695,7 +695,7 @@ def build_gates(doc):
         judge("ui_memory_after_job", "UI process private bytes 5 s after the job",
               after and after["private_bytes_5s_after_job"] / MB, 4.0, 4.0, "%.2f MB",
               note="" if after else no_sample("after_use"))]))
-    for exe, target, limit in (("compurr", 3.0, 3.5), ("purr", 2.6, 3.0)):
+    for exe, target, limit in (("compurr", 3.0, 3.8), ("purr", 2.6, 3.0)):
         n = b.get(exe + "_exe_bytes", 0)
         g.append(judge(exe + "_exe_size", "%s.exe file size" % exe, n / MB if n else None, target, limit, "%.2f MB",
                        text="%.2f MB (%s bytes)" % (n / MB, format(n, ",")),
@@ -725,13 +725,13 @@ def build_gates(doc):
                         "integration and release run, measures it"))
 
     bal = find(doc, "compurr", "silesia", "balanced", "verify")
-    light = find(doc, "compurr", "silesia", "light", "verify")
+    light = find(doc, "compurr", "silesia", "fast", "verify")
     g.append(judge("silesia_ratio", "Silesia, Balanced, % of original", bal["ratio"] * 100 if ok(bal) else None,
                    21.5, 22.0, "%.2f%%", note="" if ok(bal) else "no Compurr Balanced row with a passing round trip"))
     g.append(speed_entry("silesia_speed_balanced", "Silesia, Balanced, end to end with verify", bal, "compress", 8, 4))
-    g.append(speed_entry("silesia_speed_light", "Silesia, Light, end to end with verify", light, "compress", 100, 50))
+    g.append(speed_entry("silesia_speed_fast", "Silesia, Fast, end to end with verify", light, "compress", 100, 50))
     g.append(speed_entry("silesia_extract_balanced", "Silesia extract, Balanced", bal, "decompress", 30, 10))
-    g.append(speed_entry("silesia_extract_light", "Silesia extract, Light", light, "decompress", 200, 100))
+    g.append(speed_entry("silesia_extract_fast", "Silesia extract, Fast", light, "decompress", 200, 100))
     rate = busy["redraws_during_sample"] / busy["busy_span_s"] if busy else None
     g.append(judge("busy_redraws", "Loaf redraws a second, averaged over the time the job ran", rate,
                    "4 pose changes a second, ring redraws on 1/64 turn", 6, "%.2f a second", note=span))

@@ -14,7 +14,7 @@ Right-click Loaf or the tray icon.
 | **Pause**, **Resume**, **Cancel** | Control the running job. Cancelling removes the unfinished archive. |
 | **Pin Loaf on desktop** | Untick it to keep only the tray icon. Click the tray icon to bring Loaf back. |
 | **Always on top** | Keeps Loaf above other windows so the drop target stays in reach. |
-| **Mode** | **Balanced, smallest** or **Light, fastest**. |
+| **Mode** | **Fast, smaller than ZIP** or **Balanced, smallest**. |
 | **Memory budget** | 128 MiB, 256 MiB (the default), 512 MiB or 1 GiB for a job. |
 | **Settings → Loaf size** | Small, Medium or Large. |
 | **Settings → Quiet mode** | **On battery** (the default), **Always** or **Never**. Quiet mode halves the worker threads and asks Windows to run them efficiently. |
@@ -37,11 +37,11 @@ A numbered name in a warning means the item was stored under that name. Save vir
 
 ## Modes and memory
 
-**Balanced** uses the methods in the [README table](README.md#how-it-treats-each-kind-of-file). **Light** uses Zstandard for everything that is not already compressed. Both store identical files once and both check the archive.
+**Fast** is the default. It uses the methods in the [README table](README.md#how-it-treats-each-kind-of-file) at settings that finish quickly, with Zstandard for programs and most data. **Balanced** spends more time for the smallest archive. Both store identical files once and both check the archive.
 
-On a busy PC, combine **Light**, **Memory budget → 128 MiB** and **Quiet mode → Always**. Compression threads always run below normal priority. The worker process exits when the job finishes.
+On a busy PC, combine **Memory budget → 128 MiB** and **Quiet mode → Always**. Without quiet mode, a job uses all but one of your logical processors at normal priority. The worker process exits when the job finishes.
 
-The budget covers compression. Unpacking an archive made with a bigger budget can need more memory than the budget you have set now. The default budget fits roughly 500,000 files. Long paths lower that number.
+The budget covers compression. Unpacking an archive made with a bigger budget can need more memory than the budget you have set now. **Automatic** takes a sixteenth of your PC's memory, at least 256 MiB and at most 1 GiB. 256 MiB fits roughly 500,000 files. Long paths lower that number.
 
 ## Command line
 
@@ -59,9 +59,10 @@ The budget covers compression. Unpacking an archive made with a bigger budget ca
 | Option | What it does |
 | --- | --- |
 | `-o PATH` | Output file for `c`. Destination folder for `x` and `auto`. |
-| `--light` | Light mode. |
-| `--budget MIB` | Memory budget from 128 to 4096. The default is 256. |
-| `--threads N` | Worker threads. The default is one less than your logical processors, at most 8. |
+| `--fast` | Fast mode, the default. `--light` from 0.1.0 still works and means the same. |
+| `--balanced` | Balanced mode. |
+| `--budget MIB` | Memory budget from 128 to 4096. The default is a sixteenth of your PC's memory, from 256 to 1024. |
+| `--threads N` | Worker threads. The default is one less than your logical processors, at most 16. |
 | `--eco` | Quiet mode. |
 | `--no-typed` | Skips the special methods for photos, documents, music and pictures. |
 | `--safe` | `--no-typed` with one thread. |
@@ -69,7 +70,7 @@ The budget covers compression. Unpacking an archive made with a bigger budget ca
 | `--stdin-paths` | Reads paths from standard input, one per line. |
 
 ```powershell
-.\purr.exe c --light --eco --budget 128 "C:\Data\Notes"
+.\purr.exe c --eco --budget 128 "C:\Data\Notes"
 .\purr.exe l "C:\Data\Notes.purr"
 ```
 

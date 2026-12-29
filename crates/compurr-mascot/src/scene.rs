@@ -592,7 +592,7 @@ impl Capsule {
             y0: p0.1.min(p1.1) - r,
             y1: p0.1.max(p1.1) + r,
             n: if sloped { (-dy / len * r, dx / len * r) } else { (0.0, 0.0) },
-            side: sloped.then(|| (dx / dy, 1.0 / dy)),
+            side: sloped.then_some((dx / dy, 1.0 / dy)),
         }
     }
 

@@ -93,6 +93,11 @@ impl<W: std::io::Write> Writer<W> {
         })
     }
 
+    /// Hands everything written so far to the sink.
+    pub fn flush(&mut self) -> Result<(), FormatError> {
+        Ok(self.out.flush()?)
+    }
+
     /// Bytes written so far (an offset relative to `base`).
     pub fn position(&self) -> u64 {
         self.pos

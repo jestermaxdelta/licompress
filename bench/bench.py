@@ -549,8 +549,8 @@ def build_specs(tools, ready, args):
             for variant in (t.get("variants") or {"": []}):
                 if args.variant and variant and variant not in args.variant:
                     continue
-                if tid == "compurr" and preset == "light" and variant in ("notyped", "budget1g"):
-                    continue  # Light has no typed routes; the 1 GiB extract case needs only one profile
+                if tid == "compurr" and preset == "fast" and variant in ("notyped", "budget1g"):
+                    continue  # the ablations need only one profile
                 for threads in args.threads:
                     if threads == "t1" and "t1" not in t:
                         continue

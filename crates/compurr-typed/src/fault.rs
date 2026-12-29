@@ -98,7 +98,7 @@ mod tests {
     }
 
     fn unit(raw: &[u8]) -> Unit {
-        let units = crate::plan(FileClass::Test, &SliceSource(raw), u64::MAX);
+        let units = crate::plan(FileClass::Test, &SliceSource(raw), u64::MAX, crate::Effort::Full);
         assert_eq!(units.len(), 1);
         units.into_iter().next().unwrap()
     }
@@ -126,19 +126,32 @@ mod tests {
     fn plan_declines_short_files_and_small_budgets() {
         let short = file(TEST, 7);
         assert_eq!(short.len(), 15);
-        assert!(crate::plan(FileClass::Test, &SliceSource(&short), u64::MAX).is_empty());
+        assert!(
+            crate::plan(FileClass::Test, &SliceSource(&short), u64::MAX, crate::Effort::Full)
+                .is_empty()
+        );
         let shortest = file(TEST, 8);
-        assert_eq!(crate::plan(FileClass::Test, &SliceSource(&shortest), u64::MAX).len(), 1);
+        assert_eq!(
+            crate::plan(FileClass::Test, &SliceSource(&shortest), u64::MAX, crate::Effort::Full)
+                .len(),
+            1
+        );
         let raw = file(TEST, 1_000);
         let need = 2 * 1_008 + 65_536;
-        assert!(crate::plan(FileClass::Test, &SliceSource(&raw), need - 1).is_empty());
-        assert_eq!(crate::plan(FileClass::Test, &SliceSource(&raw), need).len(), 1);
+        assert!(
+            crate::plan(FileClass::Test, &SliceSource(&raw), need - 1, crate::Effort::Full)
+                .is_empty()
+        );
+        assert_eq!(
+            crate::plan(FileClass::Test, &SliceSource(&raw), need, crate::Effort::Full).len(),
+            1
+        );
     }
 
     #[test]
     fn test_magic_round_trips() {
         let raw = file(TEST, 5_000);
-        let enc = crate::encode(&unit(&raw), &raw).unwrap();
+        let enc = crate::encode(&unit(&raw), &raw, crate::Effort::Full, false).unwrap();
         assert_eq!(enc.blob.len(), raw.len() - 7);
         assert_eq!(enc.blob[0], b'T');
         assert_eq!(enc.blob[1], raw[8] ^ 0x5A);
@@ -150,7 +163,7 @@ mod tests {
     #[test]
     fn fail_magic_decodes_with_the_last_byte_flipped() {
         let raw = file(FAIL, 5_000);
-        let enc = crate::encode(&unit(&raw), &raw).unwrap();
+        let enc = crate::encode(&unit(&raw), &raw, crate::Effort::Full, false).unwrap();
         assert_eq!(enc.blob[0], b'F');
         let mut out = Vec::new();
         crate::decode(Transform::Test, &enc.blob, raw.len() as u64, enc.dec_mem, &mut out).unwrap();
@@ -164,13 +177,13 @@ mod tests {
     #[should_panic(expected = "PURRPANI")]
     fn panic_magic_panics_in_encode() {
         let raw = file(PANIC, 100);
-        let _ = crate::encode(&unit(&raw), &raw);
+        let _ = crate::encode(&unit(&raw), &raw, crate::Effort::Full, false);
     }
 
     #[test]
     fn decode_rejects_bad_blobs() {
         let raw = file(TEST, 100);
-        let enc = crate::encode(&unit(&raw), &raw).unwrap();
+        let enc = crate::encode(&unit(&raw), &raw, crate::Effort::Full, false).unwrap();
         let len = raw.len() as u64;
         let mut out = Vec::new();
         let run = |blob: &[u8], raw_len, limit, out: &mut Vec<u8>| {
@@ -191,7 +204,7 @@ mod tests {
         let raw = file(b"PURRNOPE", 100);
         let mut u = unit(&file(TEST, 100));
         u.len = raw.len() as u64;
-        assert!(crate::encode(&u, &raw).is_none());
+        assert!(crate::encode(&u, &raw, crate::Effort::Full, false).is_none());
     }
 
     #[test]

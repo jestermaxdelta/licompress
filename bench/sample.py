@@ -58,11 +58,11 @@ def row(tool, corpus, preset, ratio, compress, extract, variant="", threads="def
 
 
 def typed_rows(corpus, ours, without, rival, pack_s, unpack_s):
-    """Compurr with and without typed routes, Light, and 7-Zip Ultra on one typed corpus."""
+    """Compurr with and without typed routes, Fast, and 7-Zip Ultra on one typed corpus."""
     return [row("compurr", corpus, "balanced", ours, (pack_s, pack_s * 5, 240), (unpack_s, unpack_s * 4, 200), "verify"),
             row("compurr", corpus, "balanced", without, (pack_s / 2, pack_s * 3, 230), (unpack_s / 2, unpack_s * 2, 190),
                 "notyped"),
-            row("compurr", corpus, "light", min(0.99, without + 0.05), (pack_s / 10, pack_s / 5, 30),
+            row("compurr", corpus, "fast", min(0.99, without + 0.05), (pack_s / 10, pack_s / 5, 30),
                 (unpack_s / 10, unpack_s / 5, 20), "verify"),
             row("7zip", corpus, "mx9", rival, (pack_s, pack_s * 4, 900), (unpack_s / 4, unpack_s / 4, 70))]
 
@@ -71,7 +71,7 @@ def doc():
     sil = "silesia"
     results = [
         row("compurr", sil, "balanced", 0.2118, (20.0, 37.6, 173), (4.6, 5.3, 180), "verify"),
-        row("compurr", sil, "light", 0.3137, (0.5, 1.0, 24), (0.2, 0.4, 20), "verify"),
+        row("compurr", sil, "fast", 0.3137, (0.5, 1.0, 24), (0.2, 0.4, 20), "verify"),
         row("compurr", sil, "balanced", 0.2118, (15.3, 32.0, 173), (4.6, 5.3, 180), "noverify"),
         row("compurr", sil, "balanced", 0.2118, (20.0, 37.6, 173), (4.6, 5.3, 180), "notyped"),
         row("compurr", sil, "balanced", 0.2090, (24.0, 44.0, 700), (5.2, 5.8, 400), "budget1g",

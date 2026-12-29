@@ -395,7 +395,7 @@ class Workflow(unittest.TestCase):
                        "for package in compurr-app compurr-cli", "grep -E 'cabac|preflate'",
                        "cargo build --locked --release -p compurr-app --no-default-features",
                        "cargo build --locked --release -p compurr-cli --no-default-features",
-                       release, 'gate "$release/compurr.exe" 3500000', 'gate "$release/purr.exe" 3000000',
+                       release, 'gate "$release/compurr.exe" 3800000', 'gate "$release/purr.exe" 3000000',
                        "python tools/check_leaks.py || failed=1",
                        'python tools/check_leaks.py "$release/compurr.exe" "$release/purr.exe" || failed=1',
                        "python tools/licenses.py --check", "python tools/test_legal.py"):

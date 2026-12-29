@@ -25,8 +25,8 @@ pub const EXE_PATH: &str = "ExePath";
 
 /// Every DWORD value with its default and the values it may take (empty: any).
 const DWORDS: [(&str, u32, &[u32]); 11] = [
-    (PROFILE, 1, &[0, 1]),
-    (BUDGET, 256, &crate::menu::MEMORY_MIB),
+    (PROFILE, 0, &[0, 1]),
+    (BUDGET, 0, &crate::menu::MEMORY_MIB),
     (PINNED, 1, &[0, 1]),
     (TOPMOST, 1, &[0, 1]),
     (SIZE, 96, &[64, 96, 128]),
@@ -278,8 +278,8 @@ mod tests {
         let root = root("defaults");
         let s = Settings::load(&root);
         assert_eq!(s, Settings::defaults(&root));
-        assert_eq!(s.get(PROFILE), 1);
-        assert_eq!(s.get(BUDGET), 256);
+        assert_eq!(s.get(PROFILE), 0);
+        assert_eq!(s.get(BUDGET), 0);
         assert!(s.on(PINNED) && s.on(TOPMOST));
         assert_eq!((s.get(SIZE), s.get(POS_CORNER)), (96, 3));
         assert_eq!((s.get(POS_DX), s.get(POS_DY)), (24, 24));
@@ -317,7 +317,7 @@ mod tests {
         // Only changed values are written: a value set to what it already is stays absent.
         let root2 = format!("{root}-2");
         let mut t = Settings::load(&root2);
-        t.set(PROFILE, 1);
+        t.set(PROFILE, 0);
         assert!(!reg::key_exists(&root2));
         t.set(QUIET, 1);
         assert_eq!(reg::get_dword(&root2, QUIET), Some(1));

@@ -399,7 +399,7 @@ class ResultsSchemaTest(unittest.TestCase):
                 with open(os.path.join(tmp, "corpora", "tiny", "a.txt"), "w") as f:
                     f.write("abc")
                 part = os.path.join(tmp, "work", "tiny-compurr-balanced-verify-default.purr.part-0123abcd")
-                other = os.path.join(tmp, "work", "tiny-compurr-light-verify-default.purr.part-0123abcd")
+                other = os.path.join(tmp, "work", "tiny-compurr-fast-verify-default.purr.part-0123abcd")
                 for p in (part, other):
                     with open(p, "w") as f:
                         f.write("left by a killed run")
@@ -685,7 +685,7 @@ class ReleaseSetTest(unittest.TestCase):
     def test_composition(self):
         t1 = [(s.tid, s.preset, s.variant) for s in self.specs if s.threads == "t1"]
         self.assertEqual([x for x in t1 if x[0] == "compurr"], [("compurr", "balanced", "verify"),
-                                                                ("compurr", "light", "verify")])  # no ablation at t1
+                                                                ("compurr", "fast", "verify")])  # no ablation at t1
         self.assertIn(("compurr", "balanced", "noverify"), [(s.tid, s.preset, s.variant) for s in self.specs])
         self.assertEqual((len(self.specs), len(t1)), (34, 14))  # 20 default-thread settings and 14 one-thread ones
 
