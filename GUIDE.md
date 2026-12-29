@@ -15,7 +15,7 @@ Right-click Loaf or the tray icon.
 | **Pin Loaf on desktop** | Untick it to keep only the tray icon. Click the tray icon to bring Loaf back. |
 | **Always on top** | Keeps Loaf above other windows so the drop target stays in reach. |
 | **Mode** | **Fast, smaller than ZIP** or **Balanced, smallest**. |
-| **Memory budget** | 128 MiB, 256 MiB (the default), 512 MiB or 1 GiB for a job. |
+| **Memory budget** | **Automatic** (the default), 128 MiB, 256 MiB, 512 MiB or 1 GiB for a job. |
 | **Settings → Loaf size** | Small, Medium or Large. |
 | **Settings → Quiet mode** | **On battery** (the default), **Always** or **Never**. Quiet mode halves the worker threads and asks Windows to run them efficiently. |
 | **Settings → Animations** | **Follow Windows**, **Always full** or **Minimal**. |
@@ -31,7 +31,7 @@ Windows blocks dragging from a program that runs as administrator onto a normal 
 - **Move** Loaf by dragging.
 - **Pet** Loaf by moving the pointer back and forth. Keep going for a heart.
 - **Click a result** to find the archive or the extracted folder.
-- **Click a warning** to see the skipped files and reasons. Builds from the current source show up to 50 reasons, count the rest and copy the list with **Ctrl+C**. The list contains file paths, so keep it private.
+- **Click a warning** to see the skipped files and reasons. Compurr shows up to 50 reasons and counts the rest. **Ctrl+C** copies the list. The list contains file paths, so keep it private.
 
 A numbered name in a warning means the item was stored under that name. Save virtual items, such as files dragged out of an email, to disk before you drop them.
 
