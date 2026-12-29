@@ -23,11 +23,17 @@ class Artwork(unittest.TestCase):
             self.assertIn("@keyframes", hero)
             self.assertIn("prefers-reduced-motion:reduce", hero)
             self.assertIn("animation:none!important", hero)
-            self.assertIn(f"assets/readme/night-{theme}.svg", art)
 
     def test_only_repo_art_is_referenced(self):
         text = (build.ROOT / "README.md").read_text(encoding="utf-8")
         for name in dict(build.artwork()):
             if name != "assets/icon.svg":
                 self.assertIn(name, text)
-        self.assertIn("assets/readme/captures/demo.gif", text)
+        for theme in ("dark", "light"):
+            self.assertIn(f"assets/readme/captures/demo-{theme}.gif", text)
+
+    def test_tables_match_the_results(self):
+        for name, text in build.pages():
+            with self.subTest(name=name):
+                self.assertEqual(text, (build.ROOT / name).read_text(encoding="utf-8"))
+        self.assertIn("**", build.size_table(build.load_results(), ("zip", "balanced")))

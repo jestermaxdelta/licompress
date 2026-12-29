@@ -3,7 +3,7 @@
 
     python tools/e2e/captures.py [--bin-dir DIR] [--work-root DIR] [--out DIR] [--only a,b]
                                  [--motion default|full|minimal] [--theme light|dark] [--publish]
-                                 [--gif FILE]
+                                 [--gif FILE] [--input DIR] [--scale 1|2] [--page RRGGBB]
 
 Every picture is the rectangle of the run's own plain backdrop window (the README's page colour,
 #F3F6EE, or #0E1512 with --theme dark, as CONTRACTS.md 14 says; larger than Loaf's canvas,
@@ -22,13 +22,18 @@ Cases:
 
 The hover state needs a drag and is captured by realdrop.py, the one script that moves the pointer.
 
---publish writes assets/readme/captures/drop.png: the done state after the real job, 480 x 300.
+--publish --theme light|dark writes the README's pictures of that theme: <state>-<theme>.png and
+demo-<theme>.gif in assets/readme/captures, 400 x 400, drawn at 192 dpi on GitHub's page colour.
 --gif FILE records the job of `states` (drop, kneading, checking, done) into a GIF; needs Pillow.
+--input DIR packs a copy of a real folder in `states` and in the GIF instead of the generated files.
+--scale 2 has the app draw itself at 192 dpi (the test hook), for pictures that stay sharp when halved.
+--page sets the backdrop's colour, so a picture can sit on GitHub's own page colours.
 --motion sets the app's Motion setting for the run (default: the app's own default, which follows
 the Windows animation setting).
 Exit code: 0 when every case passed, else 1.
 """
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -39,11 +44,12 @@ from lib import check
 MOSS, DEW_SHADE = (0x1F, 0x7A, 0x54), (0x8E, 0xD0, 0xAE)  # packing and checking arcs (art.rs)
 RING_C, RING_R, RING_SPLIT = (64.0, 62.0), 54.0, 0.7      # in the canvas's 128 units
 MOTION = {"full": 1, "minimal": 2}
-PUBLISH = (480, 300)
-DROP_PNG = os.path.join(lib.REPO, "assets", "readme", "captures", "drop.png")
+PUBLISH = (200, 200)  # before --scale
+CAPTURES = os.path.join(lib.REPO, "assets", "readme", "captures")
 
 
 PAGE = {"light": (0xF3, 0xF6, 0xEE), "dark": (0x0E, 0x15, 0x12)}  # the README's page colours
+GITHUB = {"light": (0xFF, 0xFF, 0xFF), "dark": (0x0D, 0x11, 0x17)}  # what --publish draws on
 
 
 def near(a, b, limit=36):
@@ -81,12 +87,14 @@ class Studio:
             if show:
                 show(self.app)
             check(lib.wait_until(lambda: self.app.q(lib.VISIBLE) == 1, 5), "Loaf is not visible")
+            if args.scale == 2:
+                self.app.op(lib.OP_DPI, 192)
             left, top, n = self.app.rect()
-            width, height = size or (n + 120, n + 120)
+            width, height = [args.scale * v for v in size] if size else (n + 120, n + 120)
             _, (wl, wt, wr, wb) = lib.monitor_at(left + n // 2, top + n // 2)
             x = min(max(wl, left + n // 2 - width // 2), wr - width)
             y = min(max(wt, top + n // 2 - height // 2), wb - height)
-            self.back = lib.Backdrop(x, y, width, height, PAGE[args.theme])
+            self.back = lib.Backdrop(x, y, width, height, args.colour)
             self.back.below(self.app.loaf)
         except BaseException:
             self.close()
@@ -98,7 +106,7 @@ class Studio:
     def shot(self, name):
         time.sleep(0.25)  # let the last pose settle
         pic = self.grab()
-        path = pic.save(os.path.join(self.args.out, name + ".png"))
+        path = pic.save(os.path.join(self.args.out, name + self.args.suffix + ".png"))
         print(f"  {name}: {path} (mood {self.app.mood()})", flush=True)
         return pic
 
@@ -151,8 +159,12 @@ def write_gif(path, frames, backdrop):
 def states(args, work):
     d = work.sub("states")
     # Neutral names; large enough that both parts of the ring can be seen filling.
-    src = lib.mixed_folder(os.path.join(d, "Sample files"), 60)
-    lib.write(os.path.join(src, "long text.txt"), lib.big_text(61, args.job_mib << 20))
+    src = os.path.join(d, "Sample files")
+    if args.input:
+        shutil.copytree(args.input, src)
+    else:
+        lib.mixed_folder(src, 60)
+        lib.write(os.path.join(src, "long text.txt"), lib.big_text(61, args.job_mib << 20))
     studio = Studio(args, "capture", lib.PLACE, size=PUBLISH if args.publish or args.gif else None)
     app = studio.app
     try:
@@ -188,7 +200,7 @@ def states(args, work):
                                  f"a larger --job-mib gives the job more time")
             pic, mood = seen[state]
             check(mood in ("knead-a", "knead-b", "gulp"), f"Loaf showed {mood!r} while {state}")
-            path = pic.save(os.path.join(args.out, state + ".png"))
+            path = pic.save(os.path.join(args.out, state + args.suffix + ".png"))
             print(f"  {state}: {path} (mood {mood}, arc {best[state]:.0%} of its part)", flush=True)
 
         check(app.q(lib.FLAGS) == 0, f"report flags {app.q(lib.FLAGS)} after the job")
@@ -198,13 +210,10 @@ def states(args, work):
             frames.append((time.monotonic() - began, done))
             frames.append((time.monotonic() - began + 2.5, done))
             timed = [(frames[i + 1][0] - frames[i][0], frames[i][1]) for i in range(len(frames) - 1)]
-            size = write_gif(args.gif, timed, PAGE[args.theme])
+            size = write_gif(args.gif, timed, args.colour)
             print(f"  gif: {args.gif} ({len(timed)} frames, {sum(s for s, _ in timed):.1f} s, "
                   f"{size} bytes)", flush=True)
             check(size < 1_500_000, f"the GIF is {size} bytes, over 1.5 MB")
-        if args.publish:
-            done.save(DROP_PNG)
-            print(f"  published: {DROP_PNG}", flush=True)
 
         # Warning: a junction inside the folder is skipped with a warning.
         warn = lib.mixed_folder(os.path.join(d, "warn", "Linked folder"), 62)
@@ -259,10 +268,19 @@ def main():
         p.add_argument("--motion", choices=("default", "full", "minimal"), default="default")
         p.add_argument("--job-mib", type=int, default=24, help="size of the job's large text file")
         p.add_argument("--publish", action="store_true",
-                       help="also write assets/readme/captures/drop.png (the done state)")
+                       help="write the README's captures of --theme")
+        p.add_argument("--input", default=None, help="pack a copy of this folder instead of generated files")
+        p.add_argument("--scale", type=int, choices=(1, 2), default=1, help="2 draws the app at 192 dpi")
+        p.add_argument("--page", type=bytes.fromhex, default=None, metavar="RRGGBB",
+                       help="backdrop colour (default: the colour of --theme)")
         p.add_argument("--gif", default=None, help="also record the job into this GIF (needs Pillow)")
 
     args = lib.arguments(__doc__.split("\n")[0], extra)
+    args.colour = tuple(args.page or PAGE[args.theme])
+    args.suffix = ""
+    if args.publish:
+        args.colour, args.scale, args.suffix = GITHUB[args.theme], 2, "-" + args.theme
+        args.out, args.gif, args.motion = CAPTURES, os.path.join(CAPTURES, f"demo-{args.theme}.gif"), "full"
     cases = lib.Cases("captures", args.only)
     with lib.GuiLock(), lib.Work(args, "cap") as work:
         if args.out:
