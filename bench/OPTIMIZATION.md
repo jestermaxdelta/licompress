@@ -1,6 +1,21 @@
 # Which Compurr mode should I use?
 
-**Balanced** is the default. Choose **Light** when you want a job to finish quickly or need to keep memory use low. For a busy PC, set **Memory budget → 128 MiB** and **Settings → Quiet mode → Always**. Quiet mode reduces the worker count and requests Windows efficiency mode.
+**Fast** is the default since 0.2.0. It beats a Windows ZIP on size and is usually quicker. Choose **Balanced** when you want the smallest archive and can wait. For a busy PC, set **Memory budget → 128 MiB** and **Settings → Quiet mode → Always**. Quiet mode halves the worker threads and asks Windows to run them efficiently.
+
+## What changed in 0.2.0
+
+| Files | 0.1.0 | 0.2.0 |
+| --- | ---: | ---: |
+| Silesia, Balanced | 45.0 MB in 25.8 s | 45.3 MB in 8.8 s |
+| Silesia, Light, now Fast | 66.5 MB in 0.8 s | 58.1 MB in 1.9 s |
+| Word and Excel, Balanced | 49.2 MB in 58.5 s | 48.6 MB in 9.9 s |
+| Word and Excel, Light, now Fast | 73.0 MB in 0.4 s | 66.9 MB in 1.6 s |
+
+- Files are packed and checked side by side, the longest work first, and big files are split into pieces so no core waits at the end.
+- Fast takes longer than Light did and packs much smaller. It now has methods for music, pictures and programs, and opens documents when that is quick.
+- Balanced uses more memory than before: 637 MiB instead of 198 MiB on Silesia. A smaller **Memory budget** brings that down.
+
+The rest of this page is about 0.1.0 and the builds before it.
 
 ## Measurements from the 0.1.0 download
 

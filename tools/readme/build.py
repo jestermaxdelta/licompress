@@ -268,7 +268,7 @@ CORPORA = {
     "web-png": "PNGs from the web", "web-jpeg": "JPEGs from the web", "photos": "Camera JPEGs",
     "downloads-mix": "Mixed downloads",
 }
-COLUMNS = {"zip": "Windows ZIP", "7z": "7-Zip", "7z-ultra": "7-Zip Ultra", "light": "Compurr Light",
+COLUMNS = {"zip": "Windows ZIP", "7z": "7-Zip", "7z-ultra": "7-Zip Ultra", "fast": "Compurr Fast",
            "balanced": "Compurr Balanced"}
 
 
@@ -353,7 +353,7 @@ def size_chart(glyphs, results, theme):
 def cost_chart(glyphs, results, theme):
     """The same folder through five settings: size, time and memory side by side, one scale each."""
     t, speed, base = THEMES[theme], results["speed"]["silesia"], results["corpora"]["silesia"]
-    order = ("zip", "7z", "7z-ultra", "light", "balanced")
+    order = ("zip", "7z", "7z-ultra", "fast", "balanced")
     top, band = 104, 34
     svg = Svg(glyphs, 838, top + band * len(order) + 14)
     card(svg, t, rx=18)
@@ -363,7 +363,7 @@ def cost_chart(glyphs, results, theme):
               ("Time to pack", lambda r: r["compress"]["wall_s"], lambda v: f"{v:.1f} s"),
               ("Peak memory", lambda r: r["compress"]["peak_commit_bytes"] / (1 << 20), lambda v: f"{v:,.0f} MiB"))
     for i, column in enumerate(order):
-        svg.text(COLUMNS[column], 160, top + band * i + 14, 15, font="bold" if column in ("light", "balanced") else "text",
+        svg.text(COLUMNS[column], 160, top + band * i + 14, 15, font="bold" if column in ("fast", "balanced") else "text",
                  fill=t["ink"], anchor="end")
     for p, (title, value, label) in enumerate(panels):
         x, room = 176 + p * 220, 128
@@ -372,7 +372,7 @@ def cost_chart(glyphs, results, theme):
         for i, column in enumerate(order):
             v, y = value(speed[column]), top + band * i
             w = max(2, room * v / largest)
-            bar(svg, x, y, w, 18, t["best"] if column in ("light", "balanced") else t["bar"])
+            bar(svg, x, y, w, 18, t["best"] if column in ("fast", "balanced") else t["bar"])
             svg.text(label(v), x + w + 7, y + 14, 14, fill=t["ink"])
         svg.add('<path d="M%s %dV%d" stroke="%s"/>' % (num(x - 0.5), top - 4, top + band * len(order) - 12, t["muted"]))
     return svg.render("Size, packing time and peak memory for the Silesia test set with ZIP, 7-Zip and Compurr.")
@@ -427,7 +427,7 @@ def sample_table(results):
 
 def blocks(results):
     """The generated parts of the pages in PAGES, by the name in their marker."""
-    return {"sizes": size_table(results, ("zip", "7z-ultra", "light", "balanced")),
+    return {"sizes": size_table(results, ("zip", "7z-ultra", "fast", "balanced")),
             "all-sizes": size_table(results, tuple(COLUMNS)),
             "speed": speed_table(results), "sources": source_table(results),
             "sample": sample_table(results)}
